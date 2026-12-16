@@ -88,13 +88,38 @@ def _log_failure(e, label, sql):
         logger.error("SQL Error%s: %s\nSQL Query: %s", label, e, sql, exc_info=True)
 
 
-def _retry_delays(budget_s):
-    """The pauses between connect attempts: 0.25 s doubling to a 2 s cap, for
-    as long as their sum stays within budget_s (6 s: 0.25, 0.5, 1, 2, 2)."""
-    delay, spent = 0.25, 0.0
-    while spent + delay <= budget_s:
+# A connect that failed because Postgres is restarting: refused while it is
+# down, or turned away while it shuts down or starts up. psycopg2 raises every
+# connect-time failure as a bare OperationalError with no SQLSTATE, so this
+# reads the message; an auth, DNS or timeout failure is not a restart and is
+# raised at once.
+_RESTARTING = (
+    "Connection refused",
+    "the database system is shutting down",
+    "the database system is starting up",
+)
+
+# Set when a request has spent its whole retry budget on a database that stayed
+# away, cleared by the next connect that succeeds. While it is set, requests
+# fail at once instead of each holding a worker thread for the budget: a long
+# outage must not starve the routes that need no database (/health, cache hits).
+_down_since = None
+
+
+def _restarting(e):
+    """Whether a failed connect is Postgres restarting (worth one more try)."""
+    orig = getattr(e, "orig", None)
+    return isinstance(orig, _SERVER_GONE) or (
+        type(orig) is psycopg2.OperationalError
+        and any(marker in str(orig) for marker in _RESTARTING)
+    )
+
+
+def _retry_pauses():
+    """0.25 s, doubling to a 2 s cap, without end: the deadline stops them."""
+    delay = 0.25
+    while True:
         yield delay
-        spent += delay
         delay = min(delay * 2, 2.0)
 
 
@@ -102,26 +127,38 @@ def _connect(engine):
     """engine.connect(), with a failure marked, logged once as a connection
     failure (Sentry groups those as one outage, not per route) and re-raised.
 
-    A connect refused because the database is away is retried first, for up to
-    DB_CONNECT_RETRY_SECONDS: the box's weekly restart of long-lived units
-    bounces Postgres for ~4 s, and every request in that window 500ed
-    (WEBBSITE-2W, Saturdays 17:45 UTC). Only the connect is retried, never a
-    query that has started, and any other failure is raised at once.
+    A connect turned away because Postgres is restarting is retried first,
+    until DB_CONNECT_RETRY_SECONDS have passed since the first attempt: the
+    box's weekly restart of long-lived units bounces Postgres for ~4 s, and
+    every request in that window 500ed (WEBBSITE-2W, Saturdays 17:45 UTC).
+    Only the connect is retried, never a query that has started; any other
+    failure is raised at once, and so is everything while _down_since is set.
     """
-    delays = _retry_delays(current_app.config.get("DB_CONNECT_RETRY_SECONDS", 0))
+    global _down_since
+    budget = 0 if _down_since else current_app.config.get("DB_CONNECT_RETRY_SECONDS", 0)
+    deadline = time.monotonic() + budget
+    pauses = _retry_pauses()
+    retries = 0
     while True:
         try:
-            return engine.connect()
+            conn = engine.connect()
         except Exception as e:
-            delay = next(delays, None) if _connection_lost(e) else None
-            if delay is not None:
-                time.sleep(delay)
+            pause = next(pauses)
+            if _restarting(e) and time.monotonic() + pause <= deadline:
+                retries += 1
+                time.sleep(pause)
                 continue
+            if _restarting(e) and budget:
+                _down_since = _down_since or time.monotonic()
             _mark_failed(e)
             _mark_outage(e)
             logger.error(f"Failed to get connection from pool: {e}", exc_info=True,
                          extra={"db_outage": True})
             raise
+        if retries or _down_since:
+            logger.info("Connected to the database after %d retries", retries)
+        _down_since = None
+        return conn
 
 
 def _engine_missing():

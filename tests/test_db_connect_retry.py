@@ -30,24 +30,48 @@ def _refused():
             'connection to server at "localhost" (::1), port 5432 failed: Connection refused'))
 
 
-class _Engine:
-    """Fails with each queued exception in turn, then hands out a connection."""
+class _Clock:
+    """time.monotonic and time.sleep together: a sleep advances the clock."""
 
-    def __init__(self, *failures):
+    def __init__(self):
+        self.now, self.sleeps = 0.0, []
+
+    def monotonic(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.sleeps.append(seconds)
+        self.now += seconds
+
+
+class _Engine:
+    """Fails with each queued exception in turn, then hands out a connection.
+    Each attempt takes attempt_s on the clock (a connect timing out)."""
+
+    def __init__(self, *failures, clock=None, attempt_s=0.0):
         self.failures, self.calls = list(failures), 0
+        self.clock, self.attempt_s = clock, attempt_s
 
     def connect(self):
         self.calls += 1
+        if self.clock:
+            self.clock.now += self.attempt_s
         if self.failures:
             raise self.failures.pop(0)
         return "conn"
 
 
+def _bare(message):
+    return OperationalError(None, None, psycopg2.OperationalError(message))
+
+
 @pytest.fixture
-def sleeps(monkeypatch):
-    slept = []
-    monkeypatch.setattr(time, "sleep", slept.append)
-    return slept
+def clock(monkeypatch):
+    c = _Clock()
+    monkeypatch.setattr(time, "monotonic", c.monotonic)
+    monkeypatch.setattr(time, "sleep", c.sleep)
+    monkeypatch.setattr(db_module, "_down_since", None, raising=False)
+    return c
 
 
 @pytest.fixture
@@ -58,37 +82,79 @@ def ctx():
         yield app
 
 
-def test_refused_twice_then_accepted_returns_the_connection(ctx, sleeps):
+def test_refused_twice_then_accepted_returns_the_connection(ctx, clock):
     engine = _Engine(_refused(), _refused())
     assert db_module._connect(engine) == "conn"
-    assert (engine.calls, sleeps) == (3, [0.25, 0.5])
+    assert (engine.calls, clock.sleeps) == (3, [0.25, 0.5])
     # Nothing marked: the request is not a failure and is cached as usual.
     assert (g.get("db_failed"), g.get("db_connect_failed")) == (None, None)
 
 
-def test_the_database_starting_up_is_retried_too(ctx, sleeps):
-    starting = OperationalError(None, None, psycopg2.errors.CannotConnectNow())
-    assert db_module._connect(_Engine(starting)) == "conn"
-    assert sleeps == [0.25]
+@pytest.mark.parametrize("orig", [
+    psycopg2.errors.CannotConnectNow(),
+    psycopg2.OperationalError("FATAL:  the database system is starting up"),
+    psycopg2.OperationalError("FATAL:  the database system is shutting down"),
+], ids=["sqlstate", "starting-up", "shutting-down"])
+def test_the_database_starting_or_stopping_is_retried_too(ctx, clock, orig):
+    assert db_module._connect(_Engine(OperationalError(None, None, orig))) == "conn"
+    assert clock.sleeps == [0.25]
 
 
-def test_a_refusal_outlasting_the_budget_is_the_outage(ctx, sleeps):
+def test_a_refusal_outlasting_the_budget_is_the_outage(ctx, clock):
     engine = _Engine(*[_refused() for _ in range(10)])
     with pytest.raises(OperationalError):
         db_module._connect(engine)
-    assert (engine.calls, sleeps, sum(sleeps)) == (6, [0.25, 0.5, 1.0, 2.0, 2.0], 5.75)
+    assert (engine.calls, clock.sleeps, clock.now) == (6, [0.25, 0.5, 1.0, 2.0, 2.0], 5.75)
     assert (g.db_failed, len(g.db_connect_failed)) == (True, 1)
 
 
-def test_any_other_failure_is_raised_at_once(ctx, sleeps):
+def test_slow_attempts_count_against_the_budget(ctx, clock):
+    # Each connect times out after 30 s: the deadline, not the pause count,
+    # stops the retries, so the request fails after one attempt, not after 186 s.
+    engine = _Engine(*[_refused() for _ in range(10)], clock=clock, attempt_s=30.0)
+    with pytest.raises(OperationalError):
+        db_module._connect(engine)
+    assert (engine.calls, clock.sleeps) == (1, [])
+
+
+@pytest.mark.parametrize("message", [
+    'FATAL:  password authentication failed for user "webbsite"',
+    'could not translate host name "db" to address: Name or service not known',
+    "timeout expired",
+], ids=["auth", "dns", "timeout"])
+def test_a_failure_that_is_not_a_restart_is_raised_at_once(ctx, clock, message):
+    engine = _Engine(_bare(message))
+    with pytest.raises(OperationalError):
+        db_module._connect(engine)
+    assert (engine.calls, clock.sleeps) == (1, [])
+
+
+def test_any_other_exception_is_raised_at_once(ctx, clock):
     engine = _Engine(RuntimeError("pool misconfigured"))
     with pytest.raises(RuntimeError):
         db_module._connect(engine)
-    assert (engine.calls, sleeps) == (1, [])
+    assert (engine.calls, clock.sleeps) == (1, [])
 
 
-def test_a_zero_budget_does_not_retry(ctx, sleeps):
+def test_once_a_request_has_waited_out_an_outage_the_next_fail_fast(ctx, clock):
+    with pytest.raises(OperationalError):
+        db_module._connect(_Engine(*[_refused() for _ in range(10)]))
+    waited = len(clock.sleeps)
+    # The database is still down: the next request does not hold a thread for 6 s.
+    engine = _Engine(_refused())
+    with pytest.raises(OperationalError):
+        db_module._connect(engine)
+    assert (engine.calls, len(clock.sleeps)) == (1, waited)
+    # It comes back: the first connect that succeeds clears the flag.
+    assert db_module._connect(_Engine()) == "conn"
+    assert db_module._down_since is None
+    # ...and a later bounce is retried again.
+    assert db_module._connect(_Engine(_refused())) == "conn"
+    assert clock.sleeps[waited:] == [0.25]
+
+
+def test_a_zero_budget_does_not_retry(ctx, clock):
     ctx.config["DB_CONNECT_RETRY_SECONDS"] = 0
     with pytest.raises(OperationalError):
         db_module._connect(_Engine(_refused()))
-    assert sleeps == []
+    assert clock.sleeps == []
