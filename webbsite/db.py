@@ -7,7 +7,9 @@ Using SQLAlchemy for robust connection pooling and management
 from sqlalchemy import create_engine, text
 from flask import current_app, g
 import logging
+import re
 import threading
+import time
 
 import psycopg2
 import psycopg2.errors
@@ -87,17 +89,91 @@ def _log_failure(e, label, sql):
         logger.error("SQL Error%s: %s\nSQL Query: %s", label, e, sql, exc_info=True)
 
 
+# A connect that failed because Postgres is restarting: refused while it is
+# down, or turned away while it shuts down or starts up. psycopg2 raises every
+# connect-time failure as a bare OperationalError with no SQLSTATE, so this
+# reads the message; an auth, DNS or timeout failure is not a restart and is
+# raised at once.
+_RESTARTING = (
+    "Connection refused",
+    "the database system is shutting down",
+    "the database system is starting up",
+)
+
+# Set when a request has spent its whole retry budget on a database that stayed
+# away, cleared by the next connect that succeeds. While it is set, requests
+# fail at once instead of each holding a worker thread for the budget: a long
+# outage must not starve the routes that need no database (/health, cache hits).
+_down_since = None
+
+
+def _restarting(e):
+    """Whether a failed connect is Postgres restarting (worth one more try).
+
+    libpq tries each address localhost resolves to (::1, then 127.0.0.1) and
+    joins their errors into one message, one "failed: <reason>" per address:
+    every one of them must be a restart, or "::1 refused, 127.0.0.1 wrong
+    password" would be retried as if it were the restart.
+    """
+    orig = getattr(e, "orig", None)
+    if isinstance(orig, _SERVER_GONE):
+        return True
+    if type(orig) is not psycopg2.OperationalError:
+        return False
+    reasons = re.findall(r"failed: (.*)", str(orig)) or [str(orig)]
+    return all(any(marker in r for marker in _RESTARTING) for r in reasons)
+
+
+def _retry_pauses():
+    """0.25 s, doubling to a 2 s cap, without end: the deadline stops them."""
+    delay = 0.25
+    while True:
+        yield delay
+        delay = min(delay * 2, 2.0)
+
+
 def _connect(engine):
     """engine.connect(), with a failure marked, logged once as a connection
-    failure (Sentry groups those as one outage, not per route) and re-raised."""
-    try:
-        return engine.connect()
-    except Exception as e:
-        _mark_failed(e)
-        _mark_outage(e)
-        logger.error(f"Failed to get connection from pool: {e}", exc_info=True,
-                     extra={"db_outage": True})
-        raise
+    failure (Sentry groups those as one outage, not per route) and re-raised.
+
+    A connect turned away because Postgres is restarting is retried first,
+    until DB_CONNECT_RETRY_SECONDS have passed since the first attempt: the
+    box's weekly restart of long-lived units bounces Postgres for ~4 s, and
+    every request in that window 500ed (WEBBSITE-2W, Saturdays 17:45 UTC).
+    Only the connect is retried, never a query that has started; any other
+    failure is raised at once, and so is everything while _down_since is set.
+    A request can still take the budget plus one connect attempt (bounded by
+    DB_CONNECT_TIMEOUT), since an attempt in flight is not interrupted.
+    """
+    global _down_since
+    budget = (0 if _down_since is not None
+              else current_app.config.get("DB_CONNECT_RETRY_SECONDS", 0))
+    deadline = time.monotonic() + budget
+    pauses = _retry_pauses()
+    retries = 0
+    while True:
+        try:
+            conn = engine.connect()
+        except Exception as e:
+            pause = next(pauses)
+            if _restarting(e) and time.monotonic() + pause <= deadline:
+                retries += 1
+                time.sleep(pause)
+                continue
+            if _restarting(e) and budget and _down_since is None:
+                _down_since = time.monotonic()
+            _mark_failed(e)
+            _mark_outage(e)
+            logger.error(f"Failed to get connection from pool: {e}", exc_info=True,
+                         extra={"db_outage": True})
+            raise
+        if _down_since is not None:
+            logger.info("Connected to the database again after %.0f s of failing fast",
+                        time.monotonic() - _down_since)
+        elif retries:
+            logger.info("Connected to the database after %d retries", retries)
+        _down_since = None
+        return conn
 
 
 def _engine_missing():

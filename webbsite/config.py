@@ -21,6 +21,9 @@ class Config:
     DB_POOL_MIN_CONN = int(os.environ.get("DB_POOL_MIN_CONN", "2"))
     DB_POOL_MAX_CONN = int(os.environ.get("DB_POOL_MAX_CONN", "8"))
     DB_CONNECT_TIMEOUT = int(os.environ.get("DB_CONNECT_TIMEOUT", "30"))
+    # How long a request keeps retrying a refused connect before it fails: the
+    # box's weekly restart bounces Postgres for ~4 s (db._connect, WEBBSITE-2W).
+    DB_CONNECT_RETRY_SECONDS = float(os.environ.get("DB_CONNECT_RETRY_SECONDS", "6"))
 
     # Flask
     SECRET_KEY = os.environ.get("SECRET_KEY", "dev-secret-key-change-in-production")
