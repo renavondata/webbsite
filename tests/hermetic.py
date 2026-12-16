@@ -38,6 +38,9 @@ _cache_dir: list[str] = []
 def isolate() -> None:
     os.environ["DATABASE_URL"] = STUB_DATABASE_URL
     os.environ["PYTHON_DOTENV_DISABLED"] = "1"
+    # The stub DATABASE_URL refuses every connect: retrying each one for the
+    # production budget would add seconds to every DB-touching test.
+    os.environ["DB_CONNECT_RETRY_SECONDS"] = "0"
     for name in OPERATOR_ENV:
         os.environ.pop(name, None)
     if not _cache_dir:

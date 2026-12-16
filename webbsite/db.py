@@ -8,6 +8,7 @@ from sqlalchemy import create_engine, text
 from flask import current_app, g
 import logging
 import threading
+import time
 
 import psycopg2
 import psycopg2.errors
@@ -87,17 +88,40 @@ def _log_failure(e, label, sql):
         logger.error("SQL Error%s: %s\nSQL Query: %s", label, e, sql, exc_info=True)
 
 
+def _retry_delays(budget_s):
+    """The pauses between connect attempts: 0.25 s doubling to a 2 s cap, for
+    as long as their sum stays within budget_s (6 s: 0.25, 0.5, 1, 2, 2)."""
+    delay, spent = 0.25, 0.0
+    while spent + delay <= budget_s:
+        yield delay
+        spent += delay
+        delay = min(delay * 2, 2.0)
+
+
 def _connect(engine):
     """engine.connect(), with a failure marked, logged once as a connection
-    failure (Sentry groups those as one outage, not per route) and re-raised."""
-    try:
-        return engine.connect()
-    except Exception as e:
-        _mark_failed(e)
-        _mark_outage(e)
-        logger.error(f"Failed to get connection from pool: {e}", exc_info=True,
-                     extra={"db_outage": True})
-        raise
+    failure (Sentry groups those as one outage, not per route) and re-raised.
+
+    A connect refused because the database is away is retried first, for up to
+    DB_CONNECT_RETRY_SECONDS: the box's weekly restart of long-lived units
+    bounces Postgres for ~4 s, and every request in that window 500ed
+    (WEBBSITE-2W, Saturdays 17:45 UTC). Only the connect is retried, never a
+    query that has started, and any other failure is raised at once.
+    """
+    delays = _retry_delays(current_app.config.get("DB_CONNECT_RETRY_SECONDS", 0))
+    while True:
+        try:
+            return engine.connect()
+        except Exception as e:
+            delay = next(delays, None) if _connection_lost(e) else None
+            if delay is not None:
+                time.sleep(delay)
+                continue
+            _mark_failed(e)
+            _mark_outage(e)
+            logger.error(f"Failed to get connection from pool: {e}", exc_info=True,
+                         extra={"db_outage": True})
+            raise
 
 
 def _engine_missing():
