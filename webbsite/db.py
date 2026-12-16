@@ -7,6 +7,7 @@ Using SQLAlchemy for robust connection pooling and management
 from sqlalchemy import create_engine, text
 from flask import current_app, g
 import logging
+import re
 import threading
 import time
 
@@ -107,12 +108,20 @@ _down_since = None
 
 
 def _restarting(e):
-    """Whether a failed connect is Postgres restarting (worth one more try)."""
+    """Whether a failed connect is Postgres restarting (worth one more try).
+
+    libpq tries each address localhost resolves to (::1, then 127.0.0.1) and
+    joins their errors into one message, one "failed: <reason>" per address:
+    every one of them must be a restart, or "::1 refused, 127.0.0.1 wrong
+    password" would be retried as if it were the restart.
+    """
     orig = getattr(e, "orig", None)
-    return isinstance(orig, _SERVER_GONE) or (
-        type(orig) is psycopg2.OperationalError
-        and any(marker in str(orig) for marker in _RESTARTING)
-    )
+    if isinstance(orig, _SERVER_GONE):
+        return True
+    if type(orig) is not psycopg2.OperationalError:
+        return False
+    reasons = re.findall(r"failed: (.*)", str(orig)) or [str(orig)]
+    return all(any(marker in r for marker in _RESTARTING) for r in reasons)
 
 
 def _retry_pauses():
@@ -133,9 +142,12 @@ def _connect(engine):
     every request in that window 500ed (WEBBSITE-2W, Saturdays 17:45 UTC).
     Only the connect is retried, never a query that has started; any other
     failure is raised at once, and so is everything while _down_since is set.
+    A request can still take the budget plus one connect attempt (bounded by
+    DB_CONNECT_TIMEOUT), since an attempt in flight is not interrupted.
     """
     global _down_since
-    budget = 0 if _down_since else current_app.config.get("DB_CONNECT_RETRY_SECONDS", 0)
+    budget = (0 if _down_since is not None
+              else current_app.config.get("DB_CONNECT_RETRY_SECONDS", 0))
     deadline = time.monotonic() + budget
     pauses = _retry_pauses()
     retries = 0
@@ -148,14 +160,17 @@ def _connect(engine):
                 retries += 1
                 time.sleep(pause)
                 continue
-            if _restarting(e) and budget:
-                _down_since = _down_since or time.monotonic()
+            if _restarting(e) and budget and _down_since is None:
+                _down_since = time.monotonic()
             _mark_failed(e)
             _mark_outage(e)
             logger.error(f"Failed to get connection from pool: {e}", exc_info=True,
                          extra={"db_outage": True})
             raise
-        if retries or _down_since:
+        if _down_since is not None:
+            logger.info("Connected to the database again after %.0f s of failing fast",
+                        time.monotonic() - _down_since)
+        elif retries:
             logger.info("Connected to the database after %d retries", retries)
         _down_since = None
         return conn

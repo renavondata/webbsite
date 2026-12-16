@@ -121,7 +121,11 @@ def test_slow_attempts_count_against_the_budget(ctx, clock):
     'FATAL:  password authentication failed for user "webbsite"',
     'could not translate host name "db" to address: Name or service not known',
     "timeout expired",
-], ids=["auth", "dns", "timeout"])
+    # One address refused, the other turned the login away: not a restart.
+    'connection to server at "localhost" (::1), port 5432 failed: Connection refused\n'
+    'connection to server at "localhost" (127.0.0.1), port 5432 failed: '
+    'FATAL:  password authentication failed for user "webbsite"',
+], ids=["auth", "dns", "timeout", "refused-then-auth"])
 def test_a_failure_that_is_not_a_restart_is_raised_at_once(ctx, clock, message):
     engine = _Engine(_bare(message))
     with pytest.raises(OperationalError):
@@ -157,4 +161,29 @@ def test_a_zero_budget_does_not_retry(ctx, clock):
     ctx.config["DB_CONNECT_RETRY_SECONDS"] = 0
     with pytest.raises(OperationalError):
         db_module._connect(_Engine(_refused()))
-    assert clock.sleeps == []
+    # Nor does it mark the database down: nothing was waited out.
+    assert (clock.sleeps, db_module._down_since) == ([], None)
+
+
+def test_a_failure_that_is_not_a_restart_leaves_the_down_flag_alone(ctx, clock):
+    with pytest.raises(OperationalError):
+        db_module._connect(_Engine(*[_refused() for _ in range(10)]))
+    down = db_module._down_since
+    assert down is not None
+    with pytest.raises(OperationalError):
+        db_module._connect(_Engine(_bare("FATAL:  password authentication failed")))
+    assert db_module._down_since == down
+
+
+def test_recoveries_are_logged(ctx, clock, caplog):
+    caplog.set_level("INFO", logger="webbsite.db")
+    db_module._connect(_Engine(_refused(), _refused()))
+    with pytest.raises(OperationalError):
+        db_module._connect(_Engine(*[_refused() for _ in range(10)]))
+    clock.now += 60
+    db_module._connect(_Engine())
+    lines = [r.getMessage() for r in caplog.records if r.levelname == "INFO"]
+    assert lines == [
+        "Connected to the database after 2 retries",
+        "Connected to the database again after 60 s of failing fast",
+    ]
