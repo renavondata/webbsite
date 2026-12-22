@@ -2,8 +2,9 @@
 # monitoring instance (a self-hosted Healthchecks-compatible service; its
 # hostname is operator infrastructure, not part of this public repo). Names
 # and sizing only; the ping URLs are capabilities held in /etc/webbsite/*
-# (see required-env.txt). All tagged `dataguru webbsite`, all on the shared
-# email channel, each bootstrap-pinged once before its timer is armed (or the
+# (see required-env.txt). All tagged `dataguru webbsite`, alerted by the
+# operator reading the checks' API (no channel), each bootstrap-pinged once
+# before its timer is armed (or the
 # first run is a spurious DOWN). The timer cadence and the check's
 # timeout/grace are ONE decision: change one, change both.
 #
