@@ -129,9 +129,10 @@ def run():
     v = ab.checks_verdict(expected, live)
     check("verdict: paused + missing flagged, pending ignored", v,
           ["check c: PAUSED (pings are accepted and discarded)", "check d: does not exist on hc"])
-    check("verdict: no channel flagged", ab.checks_verdict([{"name": "a", "status": "live"}],
-          [{"name": "a", "status": "up", "channels": ""}]),
-          ["check a: no notification channel (its alarm goes nowhere)"])
+    check("verdict: no channel is not a problem (the alert feeder reads every check)",
+          ab.checks_verdict([{"name": "a", "status": "live"}],
+                            [{"name": "a", "status": "up", "channels": ""}]),
+          [])
     check("verdict: channels key absent (read-only API key) not asserted",
           ab.checks_verdict([{"name": "a", "status": "live"}], [{"name": "a", "status": "up"}]),
           [])

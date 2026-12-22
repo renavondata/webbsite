@@ -18,7 +18,7 @@ Asserts the things a test suite cannot see and a deploy does not check:
              (the backup is daily), once /etc/webbsite/backup-env exists
   routes     tests/check_all_routes.py against the origin renders data on every page
   checks     every check in deploy/checks.txt marked `live` exists on the operator's
-             Healthchecks instance, is not paused, and has a notification channel
+             Healthchecks instance and is not paused
 
 Exit 0 clean, 1 when any assertion fails, 2 when one could not be evaluated
 (BLIND -- never a pass; a verifier that fails silently manufactures a green you
@@ -206,11 +206,10 @@ def checks_verdict(expected: list[dict[str, str]], live: list[dict]) -> list[str
             continue
         if c.get("status") == "paused":
             problems.append(f"check {row['name']}: PAUSED (pings are accepted and discarded)")
-        # A read-only Healthchecks API key omits `channels` from the response entirely
-        # (rather than returning it empty), so its absence means "cannot tell", not
-        # "none assigned" -- only flag the field when the API actually reported it.
-        if "channels" in c and not c["channels"]:
-            problems.append(f"check {row['name']}: no notification channel (its alarm goes nowhere)")
+        # No channel is asserted: the operator's Healthchecks has no notification
+        # channels by design, and a DOWN check is read from its API by the operator's
+        # alerting, which reads every check. A channel rule failed every check daily
+        # while the alarms worked.
     return problems
 
 
@@ -447,7 +446,7 @@ def assert_checks(rep: Report):
     if problems:
         rep.fail("checks: " + "; ".join(problems))
     else:
-        rep.ok(f"checks: {n} live check(s) in deploy/checks.txt exist, unpaused, with a channel")
+        rep.ok(f"checks: {n} live check(s) in deploy/checks.txt exist, unpaused")
 
 
 def ping(rc: int, body: str) -> None:
