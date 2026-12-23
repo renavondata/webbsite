@@ -3,8 +3,9 @@
 
 Covers the load-bearing, DB-free logic:
   1. the data-page TTL ladder (_data_page_ttls / _asof_from_args),
-  2. the enigma.log watermark helper's fallback path, and
-  3. a grep gate proving the hardcoded freeze constants are gone.
+  2. the enigma.log watermark helper's fallback path,
+  3. a page that shows how far the data goes is kept no longer than the data pages, and
+  4. a grep gate proving the hardcoded freeze constants are gone.
 
 Run:  uv run python tests/test_cache_headers.py
 """
@@ -115,6 +116,38 @@ def test_data_page_headers_end_to_end(monkeypatch):
           ("no-store", None))
     check("CSV has no SWR", headers("/_t/thingCSV.asp"),
           ("public, max-age=3600", "max-age=14400"))
+
+
+def test_pages_with_the_data_dates_are_not_kept_for_a_week(monkeypatch):
+    """includes/what_is_updated.html says "Quotes now go up to <date>": a page that shows
+    it must follow the daily refresh, also under /pages/, where the rest is kept 7 days."""
+    monkeypatch.setenv("DATABASE_URL", "postgresql://x@127.0.0.1:1/x")
+    from webbsite import create_app
+    from webbsite.routes import pages
+
+    monkeypatch.setattr(watermarks, "log_val", lambda _name: "2026-03-06")
+    monkeypatch.setattr(pages, "_status_count", lambda _sql: 1)
+    monkeypatch.setattr(pages, "_ccass_latest", lambda: date(2026, 3, 6))
+    app = create_app()
+    templates = Path(app.root_path) / "templates"
+    views = {"pages/status.html": "pages.status", "pages/faq.html": "pages.faq",
+             "dbpub/faq_www.html": "dbpub_statistics.faq_www"}
+    check("every page that shows the dates is in this test",
+          sorted(str(t.relative_to(templates)) for t in templates.rglob("*.html")
+                 if "includes/what_is_updated.html" in t.read_text(encoding="utf-8")), sorted(views))
+    urls = sorted(rule.rule for rule in app.url_map.iter_rules() if rule.endpoint in views.values())
+    check("their addresses", urls,
+          ["/dbpub/FAQWWW.asp", "/pages/FAQWWW.asp", "/pages/faq.asp", "/pages/status.asp"])
+
+    def headers(url):
+        r = app.test_client().get(url)
+        return r.status_code, r.headers.get("Cache-Control"), r.headers.get("CDN-Cache-Control")
+
+    for url in urls:
+        check(f"{url} is kept like the latest data", headers(url),
+              (200, f"public, max-age={_TTL_LATEST[0]}", _edge_cc(*_TTL_LATEST[1:])))
+    check("a page without the dates is still kept for a week", headers("/pages/privacypolicy.asp"),
+          (200, "public, max-age=86400", "max-age=604800"))
 
 
 def test_watermark_fallback():

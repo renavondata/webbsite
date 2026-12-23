@@ -109,7 +109,7 @@
 <h3>Privacy & Usage</h3>
 
 <h4>Do you track user activity?</h4>
-<p>There are no accounts. The server logs requests, to keep the site running and to stop abuse. See our <a href="/pages/privacypolicy.asp">Privacy Policy</a> for details.</p>
+<p>There are no accounts. The server logs requests, to keep the site running and to stop abuse.{% if config.POSTHOG_KEY %} PostHog counts clicks on some of the links that leave this site.{% endif %} See our <a href="/pages/privacypolicy.asp">Privacy Policy</a> for details.</p>
 
 <h4>Can I use this data for academic research?</h4>
 <p>Absolutely! Please cite Webb-site.com as the data source in your publications. We'd love to hear about your research—consider sharing your findings with us.</p>

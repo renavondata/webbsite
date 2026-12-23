@@ -140,4 +140,6 @@ Left open: <the URL of the issue that says what is still to do, or "nothing">
 If anything is left that you could not or were not allowed to do, open one issue in this
 repository with the label `sentry-triage`: the cause, what is left, and how to see that it
 is done. Look first for an open one that already says it. The issue is public: no
-hostnames, no Sentry links with a visitor's data, nothing a visitor typed.
+hostnames, no Sentry links with a visitor's data, nothing a visitor typed. If what is left
+is a security hole, do not open an issue: open a draft security advisory in this repository
+and give its URL under "Left open".
