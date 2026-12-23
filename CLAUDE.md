@@ -56,11 +56,10 @@ Render.com in May 2026 — managed cloud Postgres was poor value for a database 
   operator's schedule, outside this repo) resolves stale timeout/outage/perf issues, folds
   routes that failed together into one "burst" incident, and queues one alert per incident.
   At present no headless run picks these up: a fix starts when a session is asked for one.
-  Such a session follows `docs/operations/sentry-triage-prompt.md`, which was written for the
-  headless run: diagnose, fix with a red-then-green test, merge only when CI is green (a merge
-  deploys), verify on the live site, resolve in Sentry. Its PRs carry the label `sentry-triage`.
-  What the agent may do lives in that prompt; how incidents are grouped lives in the
-  feeder, pinned by `tests/test_sentry_triage.py`.
+  `docs/operations/sentry-triage-prompt.md` holds the instructions written for that run
+  (diagnose, red-then-green test, merge only on green CI, verify live, resolve in Sentry); the
+  PRs it opened carry the label `sentry-triage`. How incidents are grouped lives in the feeder,
+  pinned by `tests/test_sentry_triage.py`.
 
 > This is a **public repository.** Operational secrets and host-identifying details (origin IP, host
 > identifiers, DB passwords, API tokens) are intentionally **not** committed here; they live in the
