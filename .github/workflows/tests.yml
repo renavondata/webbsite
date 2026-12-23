@@ -1,10 +1,6 @@
-# The merge gate. On this repo a merge to master is root on the droplet
-# (deploy/converge.sh runs as root on every deploy tick), and until 2026-09
-# nothing ran here but a code-review bot that had been failing since July.
-#
-# Shape borrowed from the renavon fleet: `test` proves the tree, `green`
-# fast-forwards the `ci-green` ref that the box deploys from (site-deploy's
-# deploy_ref knob), so an untested commit on master is never what serves.
+# The merge gate: a merge to master is a deploy. `test` and `refresh-ladder` prove
+# the tree, then `green` fast-forwards the `ci-green` ref that the server deploys
+# from, so an untested commit on master is never what serves.
 # Path filtering, if ever wanted, goes INSIDE a job -- a workflow-level
 # `on.push.paths` filter would skip the run that advances the ref and stall
 # every box silently.
@@ -87,20 +83,14 @@ jobs:
           rc=0; ETC="$T/good" MANIFEST=/nonexistent deploy/env-check.sh || rc=$?
           [ "$rc" -eq 2 ] || { echo "BLIND case: expected exit 2, got $rc"; exit 1; }
 
-      # The Caddyfile imports site-deploy's reference proxy block from the path
-      # the box has it at, so validate against the one on site-deploy's master
-      # (the toolkit the box self-updates to), mounted at that same path.
       - name: caddy validate deploy/Caddyfile
         run: |
-          mkdir -p "$RUNNER_TEMP/site-deploy/host/caddy"
-          curl -fsSL -o "$RUNNER_TEMP/site-deploy/host/caddy/reverse-proxy.caddy" \
-            https://raw.githubusercontent.com/gfrmin/site-deploy/master/host/caddy/reverse-proxy.caddy
-          docker run --rm -v "$PWD/deploy:/d:ro" -v "$RUNNER_TEMP/site-deploy:/srv/site-deploy:ro" caddy:2 \
+          docker run --rm -v "$PWD/deploy:/d:ro" caddy:2 \
             sh -c 'mkdir -p /var/log/caddy && caddy validate --adapter caddyfile --config /d/Caddyfile'
 
       - name: systemd units parse
         run: |
-          for u in deploy/systemd/*.service deploy/systemd/*.timer deploy/systemd/caddy.service.d/*.conf deploy/systemd/site-backup@webbsite.timer.d/*.conf; do
+          for u in deploy/systemd/*.service deploy/systemd/*.timer deploy/systemd/caddy.service.d/*.conf; do
             # Ini shape only: every non-comment line is a [Section] or Key=Value.
             if grep -vE '^\s*(#|;|$)|^\[[A-Za-z]+\]$|^[A-Za-z]+=' "$u"; then
               echo "$u: malformed line(s) above"; exit 1

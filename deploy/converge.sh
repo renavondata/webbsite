@@ -1,24 +1,16 @@
 #!/usr/bin/env bash
 # Make the server a function of this repo.
 #
-# Run as root, either by hand or from site-deploy's per-tick hook. Idempotent and
-# silent when nothing changed, so a 2-minute cadence costs nothing.
+# Run as root, by hand or from a timer. Idempotent and silent when nothing
+# changed. deploy/README.md says which servers run it.
 #
-# WHY. Until 2026-09 deploy/ was documentation: auto-deploy.sh did
-# `git ff -> uv sync -> systemctl reload -> cf-purge` and never looked at it, so
-# every unit and the Caddyfile were hand-installed and the headers claiming
-# "source of truth" were aspirational. They had already drifted (webbsite.service
-# in git lacked the ExecReload the deploy contract depends on). The cost came due
-# on 2026-09-11: Caddy's unit was tracked nowhere, so nobody noticed it had no
-# Restart= policy, and one OOM kill became five days of 521s.
+# WHY. Files that nothing installs drift from the server they describe. Until
+# 2026-09 Caddy's unit was tracked nowhere, so nobody noticed it had no Restart=
+# policy, and one OOM kill became five days of 521s.
 #
-# TRUST BOUNDARY -- read before widening this. Installing repo-declared systemd
-# units is root-equivalent by construction: a unit's ExecStart runs as root, so
-# whoever can merge to master can run code as root on this box. That is the same
-# bargain renavon's dataguru-converge makes, and it is acceptable for the same
-# reason -- merge access is the trust boundary, and it is not open to the public
-# even though the repo is readable by everyone. It does mean the sudoers grant
-# below must never be handed to anything less trusted than a merge.
+# TRUST BOUNDARY -- read before widening this. A systemd unit's ExecStart runs as
+# root, so on a server that runs this script, whoever can merge to master can run
+# code as root. The repo is public to read; merge is not, and that is the boundary.
 #
 # The DEST allowlist is defence in depth against accident, not against an
 # attacker: a stray file dropped in deploy/systemd/ cannot silently become a live
@@ -53,7 +45,6 @@ deploy/systemd/webbsite-invariants.service       /etc/systemd/system/webbsite-in
 deploy/systemd/webbsite-invariants.timer         /etc/systemd/system/webbsite-invariants.timer
 deploy/systemd/webbsite-db-build.service         /etc/systemd/system/webbsite-db-build.service
 deploy/systemd/caddy.service.d/override.conf     /etc/systemd/system/caddy.service.d/override.conf
-deploy/systemd/site-backup@webbsite.timer.d/schedule.conf /etc/systemd/system/site-backup@webbsite.timer.d/schedule.conf
 "
 
 install_file() {   # <src> <dst>; echoes "changed" when it wrote
@@ -80,7 +71,7 @@ done <<< "$(echo "$MAP" | sed '/^[[:space:]]*$/d')"
 # change exists to prevent.
 CADDY_SRC="$REPO/deploy/Caddyfile"
 CADDY_DST=/etc/caddy/Caddyfile
-CADDY_LOG=/var/log/caddy/webbsite.access.log   # named by the reverse-proxy.caddy import
+CADDY_LOG=/var/log/caddy/webbsite.access.log   # named in deploy/Caddyfile
 if [ -f "$CADDY_SRC" ] && ! cmp -s "$CADDY_SRC" "$CADDY_DST" 2>/dev/null; then
     if command -v caddy >/dev/null 2>&1; then
         # `caddy validate` OPENS the access log to prove it can write it. Run as

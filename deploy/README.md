@@ -3,16 +3,16 @@
 > Examples below use placeholders (`webbsite.example.org`, `<bucket>`, `<zone-id>`). A deployment's
 > real values live in its private config, never in this public repository.
 
-> **Deploy knobs now live in `deploy/site.toml`, not only in `/etc/webbsite/env`.**
-> `site-deploy`'s poller reads that file every tick, and it wins over the
-> environment. Secrets stay in `/etc/webbsite/env`. Two invariants are recorded
-> there because they are not independent: the reload verb is `reload` (SIGHUP),
-> which needs `ExecReload` in the unit *and* `preload_app = False` in
-> `gunicorn.conf.py` — change one and you must change all three.
+> **What the live site takes from this repo:** the app, `scripts/apply_schema.sh` and the daily
+> invariants job (`scripts/assert_box.py`). Since 2026-10-12 its units, Caddyfile and Postgres
+> settings are kept by its operator outside this repo, and nothing there runs `converge.sh`: a change
+> to one of them here, or a new index or derived table, does nothing until the operator takes it over.
+> The invariants job compares the server with `required-env.txt`, `checks.txt` and
+> `postgresql/conf.d/webbsite.conf` as they are here, so change a name or a value in those three on
+> both sides on the same day.
 >
-> The poller also now probes `/health` after the reload and refuses to purge
-> Cloudflare unless it answers, so a deploy that breaks the app leaves the edge
-> serving the cached old site instead of a cold broken one.
+> Text below that says converge applies something describes a server that runs `converge.sh`, as a
+> copy of your own can.
 
 Hosts the Webb-site archive (the late David Webb's CC-BY data; frozen baseline 2025-10-10,
 **refreshed daily** from renavon pipelines — see "Daily data refresh" below) on a single
@@ -43,61 +43,55 @@ deploy/
   postgresql/conf.d/webbsite.conf         # Postgres tuning, installed into the cluster's conf.d
   systemd/caddy.service.d/override.conf   # Restart= + memory cap for the proxy
   Caddyfile                               # /etc/caddy/Caddyfile
-  converge.sh                             # installs all of the above on every deploy tick (root)
-  site.toml                               # site-deploy knobs, reviewable here
+  converge.sh                             # installs all of the above (root)
   required-env.txt                        # every env NAME the box must/may carry, by file
   env-check.sh                            # asserts required-env.txt against /etc/webbsite (names only)
   checks.txt                              # the monitoring checks this deployment expects
-  cloudflare.json                         # the zone rules that mention this host (reconciled by site-deploy)
+  cloudflare.json                         # the zone rules that mention this host
   freshness.toml                          # the CCASS staleness budget, shared by the loader and /health?deep=1
-  backup-producer.sh                      # pg_dump to stdout for site-deploy's backup timer
+  backup-producer.sh                      # pg_dump to stdout, for a backup job
   README.md
 ```
-> **Since the 2026-10-12 cutover (renavon-monorepo#2171) nothing runs `converge.sh`, and this
-> directory is not what the box runs.** Renavon's private `deploy/sites/webbsite/` holds the live
-> copies, and its `[converge] units` list decides what is installed. Text below that says converge
-> applies something describes the old setup, and a change to a unit here needs a renavon issue to
-> take effect (open: renavon-monorepo#2717, the db-build and warm units).
 
 `.github/workflows/tests.yml` is the merge gate (lint, DB-free unit checks,
 a planted-failure self-proof, shellcheck, a converge dry-run, `caddy validate`, the loader ladder
-against a real Postgres) and fast-forwards `ci-green` on a passing `master` run; the box follows
-that ref once site-deploy's `deploy_ref` knob lands (see `site.toml`).
+against a real Postgres) and fast-forwards `ci-green` on a passing `master` run.
 
 ## Deploy a code change
 
-**Deployment is automatic — pushing to `master` *is* the deploy.** The server runs
-`site-deploy@webbsite.timer` (the shared `site-deploy` toolkit at `/srv/site-deploy`): every ~2 min
-it polls `origin/master`, and when it advances, fast-forwards → `uv sync --frozen` → reloads the
-service → purges the Cloudflare edge cache. A merged PR is live within ~2 minutes. Watch it:
-```bash
-journalctl -u site-deploy@webbsite -f   # "deployed <sha> (reload)" then "cf-purge: ok (zone …)"
-```
+**A merge to `master` is the deploy.** When the `tests` workflow is green it moves `ci-green`, and a
+job on the server, kept outside this repo, follows that ref every ~2 minutes: fast-forward,
+`uv sync --frozen --no-dev`, `scripts/apply_schema.sh` as `postgres`, `systemctl reload webbsite`
+(a restart when `uv.lock` changed), then `/health`, and the purge of the Cloudflare edge cache only
+if `/health` answers. A copy of your own can do the same steps by hand (below) or from a timer.
 
 ### Edge-cache purge (required, or HTML changes stay invisible)
-The auto-deploy purges Cloudflare via `site-deploy/bin/cf-purge.sh`, which needs two keys in
-`/etc/webbsite/env`:
+The purge needs two names in `/etc/webbsite/env`:
 ```
 CF_ZONE_ID=<zone-id>   # the Cloudflare zone holding the site
 CF_CACHE_PURGE_TOKEN=<single-zone Cache-Purge API token>
 ```
-Without them `cf-purge.sh` is a silent no-op and pages (`cdn-cache-control: max-age=2592000`, 30d)
-keep serving stale HTML — so a sitewide change (e.g. the base-template cross-sell banner) stays
-invisible to cached visitors. Mint a least-privilege **Cache Purge** token scoped to the single
-zone. Never put a global API key on the box.
+Without a purge, pages (`cdn-cache-control: max-age=2592000`, 30d) keep serving stale HTML, so a
+sitewide change stays invisible to cached visitors. Mint a least-privilege **Cache Purge** token
+scoped to the single zone. Never put a global API key on the box.
 
-### Manual deploy (fallback — timer down, or to force a deploy)
-Tailscale SSH lands as `g` (sudo), so privileged steps need `sudo`:
+### By hand
 ```bash
 ssh <host>
 sudo -u webbsite git -C /srv/webbsite pull --ff-only
-sudo -u webbsite sh -c 'cd /srv/webbsite && env HOME=/srv/webbsite /usr/local/bin/uv sync --frozen'
+sudo -u webbsite sh -c 'cd /srv/webbsite && env HOME=/srv/webbsite /usr/local/bin/uv sync --frozen --no-dev'
+sudo -u postgres /srv/webbsite/scripts/apply_schema.sh
 sudo systemctl restart webbsite
 sleep 2
 curl -fsS http://127.0.0.1:8000/health         # {"status":"ok"}
 curl -fsS https://webbsite.example.org/health  # via Caddy + Cloudflare
 ```
-The edge purge is automatic on the next timer deploy; `site-deploy/bin/cf-purge.sh` is the tool if you need to force one.
+Then purge the site's own hostname, as root, with the two names above loaded:
+```bash
+curl -fsS -X POST "https://api.cloudflare.com/client/v4/zones/$CF_ZONE_ID/purge_cache" \
+  -H "Authorization: Bearer $CF_CACHE_PURGE_TOKEN" -H 'Content-Type: application/json' \
+  --data '{"hosts":["webbsite.example.org"]}'
+```
 
 ## Daily data refresh (R2 → Postgres)
 
@@ -337,7 +331,7 @@ push one past the 8 s statement timeout, which some routes render as an empty
 table. Set `ROUTE_CHECK_SORTS=0` to skip the sweep while
 debugging something else, `ROUTE_CHECK_WORKERS` to change its concurrency from
 the default 6 of gunicorn's 24 request slots), and every `live` check in `checks.txt`
-exists on the operator's monitoring instance, unpaused, with a channel (needs `HC_API_KEY`
+exists on the operator's monitoring instance and is unpaused (needs `HC_API_KEY`
 and `HC_API_URL` in `/etc/webbsite/ops-env`). Exit 2 = could not tell = `/fail`, never a
 pass. Run it by hand:
 `sudo systemctl start webbsite-invariants` then `journalctl -u webbsite-invariants`.
@@ -430,37 +424,20 @@ Cloudflare rule blocking the scraper's forged bare-host `Referer` on `/dbpub/`
 as well as `/ccass/`. The *reason* it went unnoticed for five days is tracked
 separately — see "Monitoring" above and renavon-monorepo#1612.
 
-## Converge: how `deploy/` reaches the box
+## Converge: `deploy/` onto a server of your own
 
-`deploy/` used to be documentation — nothing installed it, and the "source of
-truth" headers were a claim. Since 2026-09 `deploy/converge.sh` installs the
-tracked units and the Caddyfile on every deploy tick, armed by `converge = true`
-in `deploy/site.toml`. Edit a unit here, push, and the box has it within ~2
-minutes; hand-edit the box and it is reverted just as fast.
+`deploy/converge.sh` installs the tracked units, the Caddyfile and the Postgres settings, and
+starts the builds of indexes and derived tables. Run it as root, by hand or from a timer; a
+hand-edit on that server is then reverted by the next run. The live site does not run it (see the
+top of this page).
 
 ```bash
 # What would change, without changing it (safe anywhere, needs no root):
 CONVERGE_DRY_RUN=1 REPO_DIR=$PWD bash deploy/converge.sh
 ```
 
-It needs one sudoers grant, installed once:
-
-```bash
-echo 'webbsite ALL=(root) NOPASSWD: /srv/webbsite/deploy/converge.sh' \
-  | sudo tee /etc/sudoers.d/webbsite-converge
-sudo chmod 0440 /etc/sudoers.d/webbsite-converge
-sudo visudo -c
-```
-
-Without it every deploy fails at the converge step with `sudo: a password is
-required` and **does not reload** — the old code keeps serving, the edge is not
-purged, and `systemctl --failed` shows it. That is the intended failure: a box
-whose config did not apply must not take the new code.
-
-**What that grant means.** A systemd unit's `ExecStart` runs as root, so on this
-box **merge access to this repo is root access**. The repo is public to read;
-merge is not, and that is the boundary. Never widen the grant beyond that one
-path, and never hand it to anything less trusted than a merge.
+A systemd unit's `ExecStart` runs as root, so on such a server **merge access to this repo is root
+access**.
 
 ## Day-to-day
 | Command | Purpose |
@@ -478,5 +455,5 @@ workers are recycled from the stale master image while Jinja reads new templates
 from disk. A deploy whose templates call newly-added Python (a Jinja global,
 filter, or context key) then 500s until a full `systemctl restart`. This took
 orgdata.asp down on 2026-07-16 (#20 reverted it). `gunicorn.conf.py` therefore
-pins `preload_app = False`; if preload is ever re-enabled, the site-deploy step
-for this site must switch from `reload` to `restart` first.
+pins `preload_app = False`; if preload is ever re-enabled, the deploy must switch from
+`reload` to `restart` first.

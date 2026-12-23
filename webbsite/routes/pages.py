@@ -212,6 +212,8 @@ def status():
 
     stats = {key: _status_count(sql) for key, sql in _STATUS_COUNTS.items()}
     stats["ccass_latest"] = _ccass_latest()
+    # `today`: our own template no longer uses it, but a deployment's copy of the page
+    # (webbsite/overlay.py) may.
     return render_template("pages/status.html", stats=stats, today=date.today())
 
 

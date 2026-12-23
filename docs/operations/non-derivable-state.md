@@ -5,9 +5,9 @@ could be derived from the repo, it does not belong here. Each item says how to
 enumerate it, where its record lives, and how to restore it. Names only — the
 values live where the "Record" column says, never in this public repo.
 
-The test of this document: a fresh droplet, this repo, `site-deploy`, and the
-items below should reproduce the running site. Anything that turns out to be
-missing gets added here, not fixed by hand on the box.
+The test of this document: a fresh droplet, this repo, the operator's deploy
+files (kept outside it), and the items below should reproduce the running site.
+Anything that turns out to be missing gets added here, not fixed by hand on the box.
 
 ## 1. `/etc/webbsite/*` — capability values (root-only files)
 
@@ -26,20 +26,17 @@ name exists; the daily invariants job runs it.
 - **Enumerate:** `deploy/checks.txt` (names, sizing, status); live list via the
   API with `HC_API_KEY`.
 - **Record:** the check *definitions* are described there; their ping URLs are
-  the capabilities in §1. All tagged `dataguru webbsite`, all on the shared
-  email channel.
+  the capabilities in §1. All tagged `dataguru webbsite`. They have no
+  notification channel: the operator's agents read their state from the API.
 - **Restore:** create each check with the sizing in `checks.txt` (API v3),
-  attach the channel, **ping it once before arming its timer**, put the new
-  URL in the matching env file. Renavon's `dataguru-checks-armed` sweep and
-  `hc_assert_channels.py` catch a paused or channel-less check; the invariants
-  job catches a missing one.
+  **ping it once before arming its timer**, put the new URL in the matching
+  env file. The invariants job catches a missing or paused one.
 
 ## 3. Sentry
 
 - **Enumerate:** project `webbsite` in the renavon organisation (platform
   python-flask).
-- **Record:** DSN in the keyring as `WEBBSITE_SENTRY_DSN`; alert mail from
-  Sentry is already classified by renavon's on-call triage.
+- **Record:** DSN in the keyring as `WEBBSITE_SENTRY_DSN`.
 - **Restore:** create the project, copy its DSN into `env` and `refresh-env`.
 
 ## 4. Cloudflare (the zone holding the site)
@@ -62,15 +59,15 @@ name exists; the daily invariants job runs it.
 | `<bucket>/webbsite-refresh/` | the daily feed: 8 Parquet + `_manifest.json`, **overwritten daily** | renavon re-exports (`dbt build --select tag:webbsite`) |
 | `<bucket>/webbsite-backup/enigma-render-final-20260524/` | the base `pg_dump -Fd` of the frozen archive | canonical Google Drive release |
 | `<bucket>/webbsite-backup/asp_cache-ground-truth-20260715.tar.zst` | the archived ASP crawl the fidelity tests compare against | not regenerable (the ASP site is gone) |
-| operator R2 bucket, `backups/webbsite/` | daily age-encrypted `pg_dump -Fc` (site-deploy `site-backup@`), bucket-scoped writer token, newest 7 kept | — |
+| operator R2 bucket, `backups/webbsite/` | daily age-encrypted `pg_dump -Fc`, bucket-scoped writer token, newest 7 kept | — |
 
 Read token: `webbsite-refresh-loader-readonly` (keyring `WEBBSITE_REFRESH_R2_*`).
 
 ## 6. The database
 
 **Derived, in principle:** base dump (§5) + `database/schema/indexes.sql` +
-`database/schema/functions.sql` (the return calculations; converge reapplies them
-every tick because a restore reverts them silently) +
+`database/schema/functions.sql` (the return calculations; every deploy checks them
+with `scripts/apply_schema.sh`, because a restore reverts them silently) +
 the latest feed replayed by `scripts/refresh/refresh.py` = the live `enigma`
 database. The post-freeze rows exist in this Postgres and in renavon's
 warehouse; the daily backup is belt-and-braces. Roles and grants
@@ -82,13 +79,11 @@ grants and the ladder proves them.
 
 - **Identity:** a 4 vCPU, 8 GB DigitalOcean droplet;
   Tailscale node, tagged, Tailscale SSH on; local admin `g` (NOPASSWD).
-- **Provisioned once by** `site-deploy/host/{cloud-init.yaml,provision.sh,harden.sh}`;
-  **kept in step by** `site-deploy` (host layer) and `deploy/converge.sh` (this repo).
-- **Not converged from anywhere yet:** the Postgres cluster's existence and
-  `pg_hba.conf`, ufw's Cloudflare ranges (site-deploy Phase 3b), the
-  `/srv/site-deploy` and `/srv/webbsite` checkouts and their read-only deploy
-  keys, the sudoers grants (`webbsite-deploy`, `webbsite-converge`, both
-  written by `site-deploy/bin/install.sh`).
+- **Kept in step by** the operator's deploy files, which are not in this repo.
+  `deploy/` here is an example for a server of your own.
+- **Not kept in step from anywhere yet:** the Postgres cluster's existence and
+  `pg_hba.conf`, ufw's Cloudflare ranges, the `/srv/webbsite` checkout and its
+  read-only deploy key.
 
 ## 8. Keyring keys this site relies on (names)
 

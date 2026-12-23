@@ -11,7 +11,9 @@ Pins the DB-free half of the fixes that landed after the 2026-09-11 outage:
   3. every /ccass/*.asp route rejects a pre-history date with a cheap 400
      BEFORE touching the database (the pre-flight used to cover 4 of 19);
   4. /contact/* is 410 Gone and Disallowed, not a 500 on a missing schema;
-  5. every response carries an X-Request-Id, echoing the proxy's when given.
+  5. every response carries an X-Request-Id, echoing the proxy's when given;
+  7. the FAQs and the privacy page match the app: no account or contact form is
+     offered, no cookie is set, and Sentry and PostHog are named when they are on.
 
 Routes are exercised through the test client with the DB engine pointed at a
 port nothing listens on: a guard that lets a request reach the database shows
@@ -28,8 +30,9 @@ import hermetic  # noqa: E402
 hermetic.isolate()
 
 from decimal import Decimal  # noqa: E402
+from pathlib import Path  # noqa: E402
 
-from webbsite import DEFERRED_FEATURE_PREFIXES, ROBOTS_DISALLOW, create_app  # noqa: E402
+from webbsite import DEFERRED_FEATURE_PREFIXES, ROBOTS_DISALLOW, _sentry_options, create_app  # noqa: E402
 from webbsite.asp_helpers import decimals_to_float, escape_like  # noqa: E402
 
 _failures: list[str] = []
@@ -149,6 +152,24 @@ def run():
         check(f"swr probe {variant}: headers as declared", (resp.status_code, got), (200, want))
     check("swr probe: unknown variant 404", client.get("/_probe/swr/x").status_code, 404)
     check("swr probe: Disallowed in robots", b"Disallow: /_probe/" in client.get("/robots.txt").data, True)
+
+    # 7. What the site says about itself ------------------------------------------
+    templates = Path(app.root_path) / "templates"
+    for name in ("pages/status.html", "pages/faq.html", "dbpub/faq_www.html", "pages/privacypolicy.html"):
+        text = (templates / name).read_text()
+        check(f"{name} links to no page that is gone",
+              [p for p in DEFERRED_FEATURE_PREFIXES if f'href="{p}' in text or f'href="..{p}' in text], [])
+    cookies = {url: client.get(url).headers.getlist("Set-Cookie")
+               for url in ("/pages/privacypolicy.asp", "/pages/status.asp", "/webbmail/login.asp")}
+    check("no page sets a cookie", {k: v for k, v in cookies.items() if v}, {})
+    check("privacy: one request in twenty goes to Sentry", _sentry_options(app)["traces_sample_rate"], 0.05)
+    named = {"Sentry": "SENTRY_DSN", "PostHog": "POSTHOG_KEY"}
+    for service, key in named.items():
+        for value in ("", "set"):
+            app.config.update({k: "" for k in named.values()} | {key: value})
+            check(f"privacy: {service} with {key}={value!r}",
+                  service in client.get("/pages/privacypolicy.asp").get_data(as_text=True).split("<h2>")[1],
+                  bool(value))
 
     if _failures:
         print("\nFAILED:")

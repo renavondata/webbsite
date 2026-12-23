@@ -9,13 +9,13 @@
 # file        NAME                    grade     read by
 env           DATABASE_URL            required  webbsite/config.py (the app's DSN)
 env           SECRET_KEY              required  webbsite/config.py
-env           DEPLOY_RELOAD           required  site-deploy auto-deploy.sh (reload verb)
-env           DEPLOY_UV_ARGS          required  site-deploy auto-deploy.sh
-env           CF_ZONE_ID              required  site-deploy cf-purge.sh (non-secret half)
-env           CF_CACHE_PURGE_TOKEN    required  site-deploy cf-purge.sh; unset = 30-day stale HTML after a deploy
+env           DEPLOY_RELOAD           required  the deploy job (reload verb)
+env           DEPLOY_UV_ARGS          required  the deploy job
+env           CF_ZONE_ID              required  the deploy job's edge purge (non-secret half)
+env           CF_CACHE_PURGE_TOKEN    required  the deploy job's edge purge; unset = 30-day stale HTML after a deploy
 env           SENTRY_DSN              optional  webbsite/__init__.py; unset = errors go nowhere
 env           SENTRY_ENVIRONMENT      optional  webbsite/config.py (default: production)
-env           HEALTHCHECKS_DEPLOY_URL optional  site-deploy auto-deploy.sh heartbeat (the webbsite-deploy check)
+env           HEALTHCHECKS_DEPLOY_URL optional  the deploy job's heartbeat (the webbsite-deploy check)
 env           FLASK_ENV               optional  legacy; harmless
 env           PORT                    optional  legacy Render knob; the unit passes --bind explicitly
 refresh-env   DATABASE_URL            required  scripts/refresh/refresh.py (the webbsite_refresh role's DSN)
@@ -28,20 +28,20 @@ refresh-env   REFRESH_USERID          required  scripts/refresh/refresh.py
 refresh-env   HC_URL                  required  scripts/refresh/refresh.py + webbsite-refresh*.service; unset = a loader that reports to nobody (2026-07-19..09-16)
 refresh-env   SENTRY_DSN              optional  scripts/refresh/refresh.py
 refresh-env   SENTRY_ENVIRONMENT      optional  scripts/refresh/refresh.py
-ops-env       HC_API_KEY              required  scripts/assert_box.py (read-only Healthchecks API key: asserts the checks in checks.txt exist, are unpaused and have a channel)
+ops-env       HC_API_KEY              required  scripts/assert_box.py (read-only Healthchecks API key: asserts the checks in checks.txt exist and are unpaused)
 ops-env       HC_API_URL              required  scripts/assert_box.py (the operator's Healthchecks-compatible API base URL; no default, since a default would bake operator infrastructure into this public repo)
 ops-env       HC_INVARIANTS_URL       required  scripts/assert_box.py + webbsite-invariants.service (the webbsite-invariants check); unset = the invariants job reports to nobody
-ops-env       HEALTHCHECKS_API_URL    required  site-deploy checks-armed.sh (site-checks-armed@webbsite): the alarm-armed sweep
-ops-env       HEALTHCHECKS_API_KEY    required  site-deploy checks-armed.sh; also how it verifies the EXTERNAL probe (site.toml probe_external), so unset = an unverified probe
-ops-env       HEALTHCHECKS_SWEEP_TAG  required  site-deploy checks-armed.sh (every check tagged with it is held to not-paused, not-stale)
-ops-env       HEALTHCHECKS_EXPECTED_MIN required site-deploy checks-armed.sh (a floor, so an empty sweep can never pass; = the rows in checks.txt)
-ops-env       HEALTHCHECKS_ARMED_URL  required  site-deploy checks-armed.sh (the webbsite-checks-armed check)
-cf-env        CF_CONFIG_TOKEN         required  site-deploy cf-converge@/cf-drift@ (single-zone token: Zone Read + WAF + Cache Settings)
-cf-env        HEALTHCHECKS_CF_DRIFT_URL optional site-deploy cf-converge-run.sh --dry-run (the webbsite-cf-drift check); unset = drift only logged
-backup-env    BACKUP_AGE_RECIPIENT    required  site-deploy backup.sh (the operator's age PUBLIC key; the box cannot decrypt its own backups)
-backup-env    BACKUP_RCLONE_DEST      required  site-deploy backup.sh (<remote>:<bucket>/<prefix>)
-backup-env    BACKUP_KEEP_LAST        optional  site-deploy backup.sh (default 14)
-backup-env    HEALTHCHECKS_BACKUP_URL optional  site-deploy backup.sh (the webbsite-backup check); unset = a backup that stops silently
+ops-env       HEALTHCHECKS_API_URL    required  the sweep that asserts the checks are armed
+ops-env       HEALTHCHECKS_API_KEY    required  the same sweep; it also covers the external probe, so unset = an unverified probe
+ops-env       HEALTHCHECKS_SWEEP_TAG  required  the same sweep (every check tagged with it is held to not-paused, not-stale)
+ops-env       HEALTHCHECKS_EXPECTED_MIN required the same sweep (a floor, so an empty sweep can never pass; = the rows in checks.txt)
+ops-env       HEALTHCHECKS_ARMED_URL  required  the same sweep (the webbsite-checks-armed check)
+cf-env        CF_CONFIG_TOKEN         required  the job that compares the zone with cloudflare.json (single-zone token: Zone Read + WAF + Cache Settings)
+cf-env        HEALTHCHECKS_CF_DRIFT_URL optional the same job (the webbsite-cf-drift check); unset = drift only logged
+backup-env    BACKUP_AGE_RECIPIENT    required  the backup job (the operator's age PUBLIC key; the box cannot decrypt its own backups)
+backup-env    BACKUP_RCLONE_DEST      required  the backup job (<remote>:<bucket>/<prefix>)
+backup-env    BACKUP_KEEP_LAST        optional  the backup job (default 14)
+backup-env    HEALTHCHECKS_BACKUP_URL optional  the backup job (the webbsite-backup check); unset = a backup that stops silently
 backup-env    RCLONE_CONFIG_R2_TYPE   required  rclone, the `r2` remote defined in env so there is no rclone.conf to drift
 backup-env    RCLONE_CONFIG_R2_PROVIDER required rclone
 backup-env    RCLONE_CONFIG_R2_ENDPOINT required rclone

@@ -2,6 +2,9 @@
 
 Date: 2026-09-16 · Status: accepted
 
+> **History.** Since 2026-10-12 the operator's own files do what site-deploy and `deploy/converge.sh`
+> did for the live site; `deploy/README.md` says what holds now.
+
 ## Context
 
 This repo is public, CC-BY, and meant to be mirrored: the README invites anyone

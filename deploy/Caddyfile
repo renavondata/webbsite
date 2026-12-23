@@ -1,6 +1,4 @@
-# Captured from a live server (/etc/caddy/Caddyfile). Source of truth,
-# and since 2026-09 enforced as such: deploy/converge.sh installs this file on every
-# deploy tick, so an edit here reaches the box and a hand-edit on the box is reverted.
+# deploy/converge.sh installs this file as /etc/caddy/Caddyfile.
 # Terminates TLS on :443 and reverse-proxies to gunicorn on 127.0.0.1:8000.
 # Uses `tls internal` (Caddy self-signed CA): the Cloudflare zone runs SSL mode
 # "Full" (not strict), so CF encrypts to the origin without validating the cert — consistent
@@ -25,23 +23,17 @@ webbsite.example.org {
 	# thread no longer spends CPU on level-6 gzip that the proxy does anyway.
 	encode gzip
 
-	# Proxy + access log come from site-deploy's reference block
-	# (host/caddy/reverse-proxy.caddy, gfrmin/site-deploy#25): a JSON access log
-	# at /var/log/caddy/webbsite.access.log (5 x 100 MB), dial_timeout 5s,
-	# response_header_timeout 65s, and a cap of N requests in flight. Imported,
-	# not copied, so a fix to it reaches every site. Its header explains each line.
+	# At most N requests in flight to the app: request N+1 gets a 503 at once.
+	# The 65 s wait for an answer is just over gunicorn's own 60 s timeout, so
+	# the app's own limit is the one that ends a slow request.
 	#
 	# N = 48: gunicorn serves 24 at once (3 workers x 8 threads), times a queue
 	# factor of 2, so a burst waits at most about one request's service time.
-	# Request N+1 gets an immediate 503 instead of queueing. That is the shed the
-	# 2026-09-26 crawl needed: 125k requests queued behind a saturated gunicorn
+	# The 2026-09-26 crawl is why: 125k requests queued behind a saturated gunicorn
 	# until they failed as 502/504, the probe with them. The cap is soft (a
 	# simultaneous burst overshoots it slightly), so it is sized with margin.
 	#
-	# The two request headers are set here rather than as header_up, because the
-	# reverse_proxy block lives in the import. request_header runs before
-	# reverse_proxy and the proxy forwards request headers, so the app sees the
-	# same values:
+	# Two request headers for the app:
 	# - X-Request-Id: one id per request, minted here and echoed by the app in
 	#   its response and access log, so a journal line, this log, a Sentry event
 	#   and a user's report can be joined on it. Cloudflare's CF-Ray is kept too.
@@ -49,7 +41,24 @@ webbsite.example.org {
 	#   read this.
 	request_header X-Request-Id {http.request.uuid}
 	request_header X-Real-IP {http.request.header.Cf-Connecting-Ip}
-	import /srv/site-deploy/host/caddy/reverse-proxy.caddy webbsite 127.0.0.1:8000 48
+	reverse_proxy 127.0.0.1:8000 {
+		unhealthy_request_count 48
+		transport http {
+			dial_timeout 5s
+			response_header_timeout 65s
+		}
+	}
+
+	# The origin's own record of who asked for what. `caddy validate` opens this
+	# file to prove it can write it: run it as the caddy user, or root creates
+	# the file and the next reload fails on it.
+	log {
+		output file /var/log/caddy/webbsite.access.log {
+			roll_size 100mb
+			roll_keep 5
+		}
+		format json
+	}
 
 	tls internal
 }

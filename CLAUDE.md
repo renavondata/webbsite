@@ -36,7 +36,7 @@ work will change that. Deployment (self-hosted DigitalOcean droplet, migrated of
 - **Deploy:** a green `master` *is* the deploy: within ~2 minutes of `ci-green` moving, renavon's
   `dataguru-site@webbsite` timer updates the app, runs `uv sync` and `scripts/apply_schema.sh`, reloads
   the service, health-gates the reload, and purges the Cloudflare edge cache. Its knobs live in
-  renavon's `deploy/sites/webbsite/site.toml`; `deploy/site.toml` here is no longer read.
+  renavon's `deploy/sites/webbsite/site.toml`.
 - **Convergence:** since the 2026-10-12 cutover (renavon-monorepo#2171) **`deploy/` here is not what
   the box runs.** `deploy/converge.sh` no longer runs. Renavon's private tree
   (`deploy/sites/webbsite/`, seeded from this `deploy/`) holds the units, Caddyfile, backup producer

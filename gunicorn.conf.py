@@ -62,7 +62,7 @@ group = None
 tmp_upload_dir = None
 worker_tmp_dir = "/dev/shm"  # RAM-backed heartbeat; prevents false worker kills on overlay FS
 
-# preload_app MUST stay False: the auto-deploy (site-deploy timer) applies code
+# preload_app MUST stay False: the deploy applies code
 # changes with `systemctl reload` = SIGHUP, and gunicorn does NOT reload
 # application code on HUP when the app is preloaded — recycled workers fork
 # from the stale master image while Jinja reads the NEW templates from disk.
