@@ -10,16 +10,16 @@ corporate events, and CCASS beneficial ownership. The public site is a **Flask +
 + `ccass`).
 
 The data was compiled by the late **David Webb**, who released it under CC-BY 4.0. The original
-dedicated server and its VB.NET scrapers were retired in late 2025, so the published dataset ends
-**2025-10-10**. Data collection is being **revived** as renavon-monorepo pipelines that will feed
-fresh data back into this database — see [Data revival](#data-revival). The retired VB.NET / MySQL /
+dedicated server and its VB.NET scrapers were retired in late 2025, so the original dataset ends
+**2025-10-10**. Since 2026-07-19 a daily loader adds newer CCASS and quotes rows — see
+[Data revival](#data-revival) for what is refreshed and what is not. The retired VB.NET / MySQL /
 Classic ASP / Access tiers are summarised under [Historical system](#historical-system).
 
 ## Hosting & Architecture
 
-The site is served as a read-only archive that (for now) does not update; the [Data revival](#data-revival)
-work will change that. Deployment (self-hosted DigitalOcean droplet, migrated off Render.com in May
-2026 — managed cloud Postgres is poor value for a database that rarely changes):
+The site is a read-only archive: visitors change nothing, and new data comes only from the daily
+loader ([Data revival](#data-revival)). Deployment (self-hosted DigitalOcean droplet, migrated off
+Render.com in May 2026 — managed cloud Postgres was poor value for a database that rarely changed):
 
 - **App:** gunicorn (`gunicorn.conf.py`, gthread workers) under systemd, bound to `127.0.0.1:8000`.
 - **Database:** self-hosted **PostgreSQL 17**, localhost-only, schemas `enigma` + `ccass`. The DB is a
@@ -27,7 +27,8 @@ work will change that. Deployment (self-hosted DigitalOcean droplet, migrated of
   the canonical Google Drive release.
 - **TLS/edge:** **Caddy** terminates TLS on `:443` and reverse-proxies to gunicorn; **Cloudflare**
   fronts the site. The app emits `CDN-Cache-Control` with an aggressive, data-age TTL ladder
-  (`webbsite/__init__.py`); since the data is static today, edge cache hit rates are high.
+  (`webbsite/__init__.py`): hours for a page that shows the latest data, up to a year for one that
+  pins an old date. The loader does not purge the edge; new data shows there within a day.
 - **Hardening:** UFW denies inbound except `:443` from Cloudflare IP ranges (the origin is not exposed
   directly); SSH is over Tailscale only.
 - **CI:** `.github/workflows/tests.yml` gates every PR and push (ruff, DB-free unit checks, a
@@ -45,18 +46,19 @@ work will change that. Deployment (self-hosted DigitalOcean droplet, migrated of
   a merge here still does on the box: update the app (`uv sync`, reload, edge purge, from `ci-green`)
   and run `scripts/apply_schema.sh` from root's own export of the commit. ADR 002 and ADR 003 predate
   this; `docs/operations/non-derivable-state.md` lists what is not a function of git.
-- **Monitoring:** the daily refresh loader pings a dead-man check when `HC_URL` is set; an external
-  uptime probe is pending (renavon-monorepo#1612). `/health` is liveness, `/health?deep=1` is
-  readiness (touches Postgres + the refresh watermark). Errors go to Sentry when `SENTRY_DSN` is
-  set (app + loader); every response carries an `X-Request-Id` minted by Caddy and echoed through
-  the access logs. A Caddy OOM kill went unnoticed for five days in Sept 2026 — see "When the site
-  is down" in `deploy/README.md`.
-- **Sentry triage is automatic.** `scripts/sentry_triage.py feed` (run on the operator's
-  schedule, outside this repo) resolves stale timeout/outage/perf issues, folds routes that
-  failed together into one "burst" incident, and queues one alert per incident for a
-  headless Claude Code run. That run follows `docs/operations/sentry-triage-prompt.md`:
-  diagnose, fix with a red-then-green test, merge only when CI is green (a merge deploys),
-  verify on the live site, resolve in Sentry. Its PRs carry the label `sentry-triage`.
+- **Monitoring:** the daily refresh loader pings a dead-man check when `HC_URL` is set, and an
+  external uptime probe checks the site from outside the server. `/health` is liveness,
+  `/health?deep=1` is readiness (touches Postgres + the refresh watermark). Errors go to Sentry
+  when `SENTRY_DSN` is set (app + loader); every response carries an `X-Request-Id` minted by Caddy
+  and echoed through the access logs. A Caddy OOM kill went unnoticed for five days in Sept 2026 —
+  see "When the site is down" in `deploy/README.md`.
+- **Sentry triage is only half automatic.** `scripts/sentry_triage.py feed` (run on the
+  operator's schedule, outside this repo) resolves stale timeout/outage/perf issues, folds
+  routes that failed together into one "burst" incident, and queues one alert per incident.
+  At present no headless run picks these up: a fix starts when a session is asked for one.
+  Such a session follows `docs/operations/sentry-triage-prompt.md`, which was written for the
+  headless run: diagnose, fix with a red-then-green test, merge only when CI is green (a merge
+  deploys), verify on the live site, resolve in Sentry. Its PRs carry the label `sentry-triage`.
   What the agent may do lives in that prompt; how incidents are grouped lives in the
   feeder, pinned by `tests/test_sentry_triage.py`.
 
@@ -145,7 +147,7 @@ Tracks ownership through Hong Kong's Central Clearing and Settlement System, bac
   `currency` column).
 - **Temporary/parallel counters:** suspended stocks may trade on temporary codes; `shortnames`
   maps historical codes with `fromDate`/`toDate`.
-- **enigma.log** carries watermark keys used by the original scrapers and (going forward) the refresh
+- **enigma.log** carries watermark keys used by the original scrapers and now by the daily refresh
   loader: `CCASSdateDone`, `MBquotesDate`, `GEMquotesDate`, etc.
 
 ## Flask Application
@@ -221,6 +223,12 @@ retained only for parity and is deprecated in favour of parameterization.
   `tests/check_all_routes.py` `PAGINATED`.
 
 ## Data revival
+
+**Live since 2026-07-19:** a loader on the server runs every day and writes the new rows it finds in
+the feed into `ccass.{holdings,parthold,dailylog,bigchanges,quotes,pquotes,unquotes,calendar}` and
+`enigma.issuedshares` (ADR 001; "Daily data refresh" in `deploy/README.md`). The app reads how far
+the data goes from `enigma.log` (`webbsite/watermarks.py`). **Not refreshed yet:** the other `enigma`
+tables, such as companies, people, directorships and events.
 
 Reviving collection is tracked in the **renavon-monorepo** roadmap
 (`docs/superpowers/specs/2026-07-15-webbsite-revival-roadmap-design.md` in that repo). The plan
