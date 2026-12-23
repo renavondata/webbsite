@@ -259,10 +259,24 @@ def _failed_to_connect(event, hint):
     return any(f is c for f in failed for c in seen)
 
 
+def _leave_out_form_variables(event):
+    """Take the variables of every stack frame out of a form post's event: they
+    hold what the visitor typed (db.py takes it out of the error text). A page
+    asked for by its URL keeps them. Changes event."""
+    if (event.get("request") or {}).get("method") != "POST":
+        return
+    for kind in ("exception", "threads"):
+        for value in (event.get(kind) or {}).get("values") or []:
+            for frame in (value.get("stacktrace") or {}).get("frames") or []:
+                frame.pop("vars", None)
+
+
 def _before_send(event, hint):
-    """Sentry before_send: drop route duplicates of db.py's report, then group."""
+    """Sentry before_send: drop route duplicates of db.py's report, leave out
+    what a visitor typed into a form, then group."""
     if _reported_by_db(event, hint):
         return None
+    _leave_out_form_variables(event)
     if _failed_to_connect(event, hint):
         event["fingerprint"] = ["webbsite.db", "connection-failed"]
         return event
@@ -283,6 +297,9 @@ def _sentry_options(app):
         ],
         traces_sample_rate=0.05,
         send_default_pii=False,
+        # A request body is a form a visitor filled in. send_default_pii does not
+        # cover it: by default it goes along with every error and sampled trace.
+        max_request_body_size="never",
         before_send=_before_send,
     )
 
