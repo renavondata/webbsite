@@ -197,7 +197,8 @@ exceptions; its logging integration also promotes every ERROR log line to an eve
 which is how the routes' broad `except Exception` blocks (which render an empty
 page) become visible: `webbsite/db.py` logs at ERROR before raising. What a visitor types
 into a form (the search boxes) is left out of both the log and the event; a page asked for
-by its URL keeps its values (`tests/test_form_values.py`). Every response
+by its URL keeps its values (`tests/test_form_values.py`). The database server's own log
+still holds failing and slow statements with their values. Every response
 carries an `X-Request-Id` (minted by Caddy, `deploy/Caddyfile`; echoed by the app;
 last field of gunicorn's access log; a Sentry tag), so one string joins the Caddy
 access log (`/var/log/caddy/webbsite.access.log`, JSON; `access.log` before 2026-09-28), the journal, and an event.

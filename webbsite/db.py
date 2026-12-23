@@ -77,17 +77,25 @@ def _mark_outage(e):
     g.db_connect_failed = [*g.get("db_connect_failed", []), e]
 
 
+# SQLSTATE classes (or whole codes) whose messages name files, relations, locks and
+# settings, but no value from the statement: out of resources, object not ready, operator
+# intervention (a timeout is one), system error, damaged data and index. Checked against
+# the messages in the PostgreSQL 17 source. Not XX000, the catch-all for "cannot happen":
+# some of its messages quote the query or the value.
+_QUOTES_NOTHING = ("53", "55", "57", "58", "XX001", "XX002")
+
+
 def _leave_out_form_values(e):
     """On a form post, take the visitor's words out of a failed query's error.
 
     A page asked for by its URL keeps the whole error: its values are in the
     URL, which the access log holds anyway. A search box posts its words in the
-    request body, which no log holds, and the error has them in two places:
+    request body, which no access log holds, and the error has them in two places:
     SQLAlchemy's [parameters: ...], and the driver's message, which quotes the
     statement with the values filled in (LINE 3: ... token = 'chan' ...) or the
     value itself (syntax error in tsquery: "chan"). So on a post the message
-    goes too, except for a timeout or a lost connection, whose first line quotes
-    nothing. What stays finds the fault: the error class, the SQLSTATE, the line
+    goes too, except the first line of a lost connection or of a _QUOTES_NOTHING
+    code. What stays finds the fault: the error class, the SQLSTATE, the line
     of the statement, and the statement with its placeholders.
 
     The error is changed in place, not replaced: the same object is logged again
@@ -101,7 +109,7 @@ def _leave_out_form_values(e):
     if not isinstance(orig, psycopg2.Error):
         return
     message = str(orig)
-    if _connection_lost(e) or isinstance(orig, psycopg2.errors.QueryCanceled):
+    if _connection_lost(e) or (orig.pgcode or "").startswith(_QUOTES_NOTHING):
         kept = message.partition("\n")[0]
     else:
         line = re.search(r"^LINE \d+", message, re.M)

@@ -34,20 +34,36 @@ from webbsite import db as db_module  # noqa: E402
 # Nobody's name, and in no page, statement or module of the site.
 NAME = "Zyxwvander"
 
-# (exception class, message as Postgres words it, status the visitor gets)
+# (exception class, SQLSTATE, message as Postgres words it, status the visitor gets)
 FAILURES = {
     "missing table": (
-        psycopg2.errors.UndefinedTable,
+        psycopg2.errors.UndefinedTable, "42P01",
         'relation "enigma.gone" does not exist\n'
         "LINE 3: ... FROM enigma.gone WHERE token = '{value}' AND to_ts...\n"
         "                  ^\n", 500),
     "value refused": (
-        psycopg2.errors.SyntaxError, 'syntax error in tsquery: "{value}"\n', 500),
+        psycopg2.errors.SyntaxError, "42601", 'syntax error in tsquery: "{value}"\n', 500),
     "timeout": (
-        psycopg2.errors.QueryCanceled, "canceling statement due to statement timeout\n", 504),
+        psycopg2.errors.QueryCanceled, "57014", "canceling statement due to statement timeout\n", 504),
     "connection lost": (
-        psycopg2.OperationalError,
+        psycopg2.OperationalError, None,
         "server closed the connection unexpectedly\n\tThis probably means the server terminated\n", 500),
+}
+
+# What the server could not do: a first line that names files, relations and settings,
+# never a value. Postgres can add more lines, and those can quote the statement.
+QUOTES_NOTHING = {
+    "53100": 'could not extend file "base/1/2": No space left on device',
+    "55P03": "canceling statement due to lock timeout",
+    "57014": "canceling statement due to user request",
+    "58030": 'could not read blocks 8..8 in file "base/1/2": Input/output error',
+    "XX001": "invalid page in block 8 of relation base/1/2",
+    "XX002": 'index "people_dn1" contains unexpected zero page at block 8',
+}
+# The classes next to those, whose first line can quote the value or the query.
+CAN_QUOTE = {
+    "54000": 'word is too long in tsquery: "{value}"',
+    "XX000": 'SPI_prepare_extended failed for "SELECT \'{value}\'": SPI_ERROR_ARGUMENT',
 }
 
 # The three pages that read a form and then the database.
@@ -89,18 +105,23 @@ class _Working:
 
 class _Failing(_Working):
     """The same, but a query that is given the typed name fails, with the name in
-    the error where SQLAlchemy and Postgres put it."""
+    the error where SQLAlchemy and Postgres put it. The driver's error is raised and
+    the DBAPIError raised from it, as SQLAlchemy does: a log prints both."""
 
-    def __init__(self, cls, message):
+    def __init__(self, cls, sqlstate, message):
         super().__init__()
-        self.cls, self.message = cls, message
+        self.cls, self.sqlstate, self.message = cls, sqlstate, message
 
     def execute(self, stmt, params=None, **kw):
         typed = [v for v in (params or {}).values() if NAME.lower() in str(v).lower()]
         if not typed:
             return super().execute(stmt, params, **kw)
-        raise DBAPIError.instance(
-            str(stmt), params, self.cls(self.message.format(value=typed[0])), psycopg2.Error)
+        orig = self.cls(self.message.format(value=typed[0]))
+        orig.__setstate__({"pgcode": self.sqlstate})     # the only way to set it from Python
+        try:
+            raise orig
+        except psycopg2.Error as e:
+            raise DBAPIError.instance(str(stmt), params, e, psycopg2.Error) from e
 
 
 @pytest.fixture
@@ -148,8 +169,8 @@ def _use(monkeypatch, session):
 @pytest.mark.parametrize("form", FORMS)
 def test_a_failed_search_leaves_the_typed_name_out(client, sent, monkeypatch, capsys, form, failure):
     path, data = FORMS[form]
-    cls, message, status = FAILURES[failure]
-    _use(monkeypatch, _Failing(cls, message))
+    cls, sqlstate, message, status = FAILURES[failure]
+    _use(monkeypatch, _Failing(cls, sqlstate, message))
 
     response = client.post(path, data=data)
     log = capsys.readouterr().err
@@ -165,15 +186,30 @@ def test_a_failed_search_leaves_the_typed_name_out(client, sent, monkeypatch, ca
         assert message.partition("\n")[0] in log
         assert any(message.partition("\n")[0] in str(ev["exception"]) for ev in _errors(sent))
     if failure == "missing table":
-        assert "LINE 3" in log
+        assert "SQLSTATE 42P01, LINE 3" in log
+
+
+@pytest.mark.parametrize("sqlstate", [*QUOTES_NOTHING, *CAN_QUOTE])
+def test_a_message_is_kept_only_where_it_quotes_nothing(client, sent, monkeypatch, capsys, sqlstate):
+    """A full disk or a damaged index is found by its message, so its first line stays."""
+    kept = QUOTES_NOTHING.get(sqlstate)
+    message = f"{kept or CAN_QUOTE[sqlstate]}\nCONTEXT:  ... token = '{{value}}'\n"
+    _use(monkeypatch, _Failing(psycopg2.errors.lookup(sqlstate), sqlstate, message))
+
+    assert client.post("/dbpub/searchorgs.asp", data={"n": NAME}).status_code == 500
+    log = capsys.readouterr().err
+
+    assert NAME.lower() not in log.lower()
+    assert _errors(sent) and not _has_name(sent)
+    assert (kept or f"SQLSTATE {sqlstate} (message left out") in log
 
 
 @pytest.mark.parametrize("form", FORMS)
 def test_the_same_search_by_url_gets_the_same_answer(client, monkeypatch, form):
     """The log differs between a form and a URL; the page must not."""
     path, data = FORMS[form]
-    for cls, message, status in FAILURES.values():
-        _use(monkeypatch, _Failing(cls, message))
+    for *error, status in FAILURES.values():
+        _use(monkeypatch, _Failing(*error))
         assert client.post(path, data=data).status_code == status
         assert client.get(path, query_string=data).status_code == status
 
@@ -181,8 +217,7 @@ def test_the_same_search_by_url_gets_the_same_answer(client, monkeypatch, form):
 @pytest.mark.parametrize("failure", FAILURES)
 def test_the_triage_feeder_sorts_both_alike(client, sent, monkeypatch, failure):
     """scripts/sentry_triage.py tells a timeout from a bug by the title."""
-    cls, message, _ = FAILURES[failure]
-    _use(monkeypatch, _Failing(cls, message))
+    _use(monkeypatch, _Failing(*FAILURES[failure][:3]))
     client.get("/dbpub/searchorgs.asp", query_string={"n": NAME})
     by_url = _kinds(sent)
     sent.clear()
@@ -191,8 +226,7 @@ def test_the_triage_feeder_sorts_both_alike(client, sent, monkeypatch, failure):
 
 
 def test_a_failed_page_asked_for_by_url_keeps_the_whole_error(client, sent, monkeypatch, capsys):
-    cls, message, _ = FAILURES["missing table"]
-    _use(monkeypatch, _Failing(cls, message))
+    _use(monkeypatch, _Failing(*FAILURES["missing table"][:3]))
     client.get("/dbpub/searchorgs.asp?n=" + NAME)
     log = capsys.readouterr().err
 
