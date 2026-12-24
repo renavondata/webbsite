@@ -75,21 +75,11 @@ used is unique within the database, and each person has a unique ID number which
 the database assigned to them.</p>
 <p>Secondly, there may be data which was accurate when entered, but has become
 inaccurate as a result of subsequent events or the passage of time. If our
-information is outdated, please tell us and provide updated information.</p>
+information is outdated, please tell us (see question 7).</p>
 <h3 id="update">5. Are the data up to date?</h3>
-<p>We aim to keep track of changes in directorships of HK-listed companies,
-District Councils, Legislative Council, Executive Council and statutory and
-advisory bodies as announced by the HK Government via press releases or in the
-Gazette. These updates are usually done within a few days of announcement if not
-sooner. Many of the other positions have been entered based on a one-off
-disclosure or review. If you spot outdated information, please help us by
-sending us a link to the new information.</p>
-<p>We check the SFC register of licensed persons regularly. We check the
-Companies Registry regularly for changes in the name and status of companies
-incorporated or registered in HK, but we cannot check directorships of
-non-listed companies, as these are hidden behind a pay-wall.</p>
+{% include 'includes/what_is_updated.html' %}
 <h3 id="completeness">6. Are the data complete?</h3>
-<p>Coverage in {{ site_name }} varies depending on the subject. We cover the directors and advisers
+<p>Coverage in {{ site_name }} varies depending on the subject, and ends on the dates in question 5. We cover the directors and advisers
 (auditors, bankers, lawyers and so on) of all HK-listed companies since
 1-Jan-1990, including delisted ones. Let us know if you spot errors. For companies not listed in HK, directorship data is not maintained but
 occurs sporadically as we go through HK disclosures, so you will not see the
@@ -104,28 +94,18 @@ Representatives since 1-Apr-2003. We include data on all companies registered at
 the Companies Registry since records begin (registration was not compulsory
 until 1911).&nbsp;</p>
 <h3 id="error">7. How do I report an error or outdated information?</h3>
-<p>We welcome reports of errors for correction. Just <a href="../contact">click
-here</a> to fill in the form, and please provide as much information as
-possible, including links to any source material.</p>
+<p>We welcome reports of errors. Open an issue on <a href="https://github.com/renavondata/webbsite/issues" target="_blank">GitHub</a>,
+with links to any source material. Issues are public.</p>
 <h3 id="important">8. I'm an important person in HK. Why am I not in
 {{ site_name }}?</h3>
-<p>We're sorry we missed you! Please write and <a href="../contact">tell us</a>
-why you think you should be included in the database. We reserve sole discretion to include
-or exclude you. There is no charge for inclusion. We also reserve the right to
-include unimportant people! All information must be verifiable from publicly
-available sources.</p>
+<p>We are not adding people at present: see question 5.</p>
 <h3 id="importantorg">9. We are an important organisation in HK. Can you
 add us to {{ site_name }}?</h3>
-<p>Yes. Just
-<a href="../contact">send us</a> complete information on the full names and,
-preferably, to reduce mistaken identity, the year of birth of the members of
-your governing body (e.g. board of directors or council), and please keep us
-updated! We reserve the sole discretion to include or exclude your organisation.
-There is no charge for inclusion. All information must be verifiable from publicly available sources.</p>
+<p>Not at present: see question 5.</p>
 <h3 id="coreg">10. We are a company registered in HK. Can you remove us
 from {{ site_name }}?</h3>
-<p>No. We maintain a complete database of every company ever incorporated or
-registered in HK, including its date of incorporation (or for non-HK companies,
+<p>No. The database has every company incorporated or
+registered in HK up to October 2025, including its date of incorporation (or for non-HK companies,
 the date of registration in HK), past and present names, type and status, as
 recorded in the HK Companies Registry. These data are public information, and
 when you incorporate or register a company in HK, with the privilege of limited
@@ -173,29 +153,11 @@ limited to, situations in which the information exposes wrong-doing or conflicts
 of interest. Examples might include a corruption payment, or a hidden
 related-party interest in a corporate transaction.</p>
 <h3 id="where">13. Where is {{ site_name }} published?</h3>
-<p>You are accessing {{ site_name }} on a server in New York State, USA, and it is
-accessible in all good countries and territories via the internet. We normally edit the
-database from Hong Kong, but we could just as easily do so from many other
-places, and our <a href="https://webb-site.com/webbmail/username.asp" target="_blank">volunteer editors</a> in some
-sections of the database are probably all over the world, similar to Wikipedia.</p>
+<p>You are accessing {{ site_name }} on a server in the USA, and it is
+accessible in all good countries and territories via the internet.</p>
 <h3 id="ratings">14. What are {{ site_short_name }} Governance Ratings and Webb-site Trust
 Ratings?</h3>
-<p>{{ site_short_name }} Governance Ratings represent the average of the latest rating
-contributed by logged-in {{ site_short_name }} users over the last year and not withdrawn.
-If the user does not update the rating within 1 year, then it will no longer be
-counted in the average. A user can change or withdraw her rating for any
-organisation at any time, thereby affecting the average over time. Ratings are
-intended to be absolute, not relative to any peer group, and not related to any
-market valuation of listed securities. Zero is the worst, 5 is the best. A user
-can rate any organisation, including statutory bodies and private companies.</p>
-<p>{{ site_short_name }} Trust Ratings use the same methodology but relate to people, and
-how well users trust this person, again on an absolute scale from 0 to 5. A
-person may of course be very trusted but not necessarily have any skill as an
-officer of a particular organisation. The rating is intended as a measure of
-trust, not competence, although if an incompetent person occupies a position of
-trust then this may to some extent be reflect in user opinions.</p>
-<p>All Governance and Trust ratings are average user opinions and not facts, and
-do not necessarily represent the opinions of Webb-site.com. No contributing users will be
-identified. Remember that we have no control over our users, and small samples
-of opinions may not be meaningful.</p>
+<p>Users of Webb-site.com could rate any organisation (Governance Ratings) or
+person (Trust Ratings) from 0 to 5. This site has no accounts, so it takes no
+ratings and its rating tables are empty.</p>
 {% endblock %}

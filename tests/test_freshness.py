@@ -5,7 +5,8 @@
 
 Pins deploy/freshness.toml's shape, the window logic, and -- the point -- that
 webbsite/freshness.py and the loader's private copy in scripts/refresh/refresh.py
-give the same answer for the same day and config.
+give the same answer for the same day and config. And that the site says what the
+loader updates: includes/what_is_updated.html, on the status page and both FAQs.
 """
 
 import importlib.util
@@ -84,6 +85,21 @@ def run():
         os.environ.pop("FRESHNESS_TOML", None)
         if saved is not None:
             os.environ["FRESHNESS_TOML"] = saved
+
+    # What the site tells readers is updated. When this list grows, so must
+    # webbsite/templates/includes/what_is_updated.html.
+    check("the loader writes what includes/what_is_updated.html says",
+          sorted({table for t in loader.TABLES.values() for table, _ in t.upserts}),
+          ["ccass.bigchanges", "ccass.calendar", "ccass.dailylog", "ccass.holdings", "ccass.parthold",
+           "ccass.pquotes", "ccass.quotes", "ccass.unquotes", "enigma.issuedshares"])
+    from webbsite import create_app, watermarks
+    watermarks.log_val = lambda name: {"CCASSdateDone": "2026-03-04"}.get(name, "2026-03-06")
+    client = create_app().test_client()
+    for url in ("/pages/status.asp", "/pages/faq.asp", "/dbpub/FAQWWW.asp"):
+        page = client.get(url).get_data(as_text=True)
+        check(f"{url} gives the data's own dates",
+              "Quotes now go up to 2026-03-06 and CCASS holdings up to 2026-03-04" in page, True)
+        check(f"{url} says the rest is not updated", "Nothing else has been updated since October 2025" in page, True)
 
     if _failures:
         print("\nFAILED:")

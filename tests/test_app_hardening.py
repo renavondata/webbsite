@@ -11,7 +11,10 @@ Pins the DB-free half of the fixes that landed after the 2026-09-11 outage:
   3. every /ccass/*.asp route rejects a pre-history date with a cheap 400
      BEFORE touching the database (the pre-flight used to cover 4 of 19);
   4. /contact/* is 410 Gone and Disallowed, not a 500 on a missing schema;
-  5. every response carries an X-Request-Id, echoing the proxy's when given.
+  5. every response carries an X-Request-Id, echoing the proxy's when given;
+  7. the FAQs, the copyright page and the privacy page match the app: no account or
+     contact form is offered, the only cookie is the one that holds the display
+     options of four CCASS pages, and Sentry and PostHog are named when they are on.
 
 Routes are exercised through the test client with the DB engine pointed at a
 port nothing listens on: a guard that lets a request reach the database shows
@@ -19,6 +22,7 @@ up as a connection error, not a 400 -- which is the point.
 """
 
 import os
+import re
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
@@ -28,8 +32,9 @@ import hermetic  # noqa: E402
 hermetic.isolate()
 
 from decimal import Decimal  # noqa: E402
+from pathlib import Path  # noqa: E402
 
-from webbsite import DEFERRED_FEATURE_PREFIXES, ROBOTS_DISALLOW, create_app  # noqa: E402
+from webbsite import DEFERRED_FEATURE_PREFIXES, ROBOTS_DISALLOW, _sentry_options, create_app  # noqa: E402
 from webbsite.asp_helpers import decimals_to_float, escape_like  # noqa: E402
 
 _failures: list[str] = []
@@ -149,6 +154,44 @@ def run():
         check(f"swr probe {variant}: headers as declared", (resp.status_code, got), (200, want))
     check("swr probe: unknown variant 404", client.get("/_probe/swr/x").status_code, 404)
     check("swr probe: Disallowed in robots", b"Disallow: /_probe/" in client.get("/robots.txt").data, True)
+
+    # 7. What the site says about itself ------------------------------------------
+    templates = Path(app.root_path) / "templates"
+    for name in ("pages/status.html", "pages/faq.html", "dbpub/faq_www.html", "pages/aboutus.html",
+                 "pages/privacypolicy.html"):
+        text = (templates / name).read_text()
+        check(f"{name} links to no page that is gone",
+              [p for p in DEFERRED_FEATURE_PREFIXES if f'href="{p}' in text or f'href="..{p}' in text], [])
+    cookies = {url: client.get(url).headers.getlist("Set-Cookie")
+               for url in ("/pages/privacypolicy.asp", "/pages/status.asp", "/webbmail/login.asp",
+                           "/ccass/ctothist.asp?i=1")}
+    check("a page without display options sets no cookie", {k: v for k, v in cookies.items() if v}, {})
+    # The privacy page says which pages set a cookie and what is in it. A new way to set
+    # one, or a new name in it, must change that page.
+    options = {"showdata", "nochange", "splitAdj", "pHolding"}
+    writers = {p.name: set(re.findall(r"""\bsession\[["'](\w+)["']\] = """, p.read_text()))
+               for p in Path(app.root_path).rglob("*.py")
+               if re.search(r"\bsession\[.+\] = |\bset_cookie\(", p.read_text())}
+    check("what ccass.py keeps in the cookie", writers.pop("ccass.py", None), options)
+    check("other code that sets a cookie is behind the pages that are gone",
+          sorted(writers), ["auth.py", "webbmail.py"])
+    for name in ("chistory", "ctothist", "nciphist", "reghist"):
+        visitor = app.test_client()
+        sent = visitor.get(f"/ccass/{name}.asp?i=1&s=1&a=1&p=1&o=1").headers.getlist("Set-Cookie")
+        check(f"{name}: one cookie, gone when the browser closes",
+              (len(sent), [c for c in sent if "expires" in c.lower() or "max-age" in c.lower()]), (1, []))
+        with visitor.session_transaction() as kept:
+            check(f"{name}: only display options in it", set(kept) - options, set())
+    privacy = " ".join(client.get("/pages/privacypolicy.asp").get_data(as_text=True).split())
+    check("privacy: names our own cookie", "Our own server sets one only when" in privacy, True)
+    check("privacy: one request in twenty goes to Sentry", _sentry_options(app)["traces_sample_rate"], 0.05)
+    named = {"Sentry": "SENTRY_DSN", "PostHog": "POSTHOG_KEY"}
+    for service, key in named.items():
+        for value in ("", "set"):
+            app.config.update({k: "" for k in named.values()} | {key: value})
+            check(f"privacy: {service} with {key}={value!r}",
+                  service in client.get("/pages/privacypolicy.asp").get_data(as_text=True).split("<h2>")[1],
+                  bool(value))
 
     if _failures:
         print("\nFAILED:")

@@ -25,11 +25,11 @@ decides WHAT that run sees, and does the parts that need no judgement:
   triaged on its own if it also has events outside every burst.
 * **Each alert is the ops watchdog's format** (Subject:/Detail: headers, a
   blank line, the body), so the triage runner that already drives the
-  watchdog's triage (cap, cooldown, worktree, mail) drives this one too.
+  watchdog's triage (cap, cooldown, worktree) drives this one too.
 * **The queue trickles.** At most --max-new alerts per run, none while the
   inbox still holds one, and at most --max-per-day per rolling 24 h, so a
-  backlog arrives as a steady few a day rather than a flood of "rate limited,
-  not triaged" mails.
+  backlog arrives as a steady few a day rather than a flood that the
+  runner's own limit would turn away.
 
 State (--state) is one JSON file: the lastSeen at which each issue was queued,
 the bursts already queued, and the times of recent enqueues. An issue is queued

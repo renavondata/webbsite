@@ -14,7 +14,7 @@ Asserts the things a test suite cannot see and a deploy does not check:
              live (they are CREATE OR REPLACE, so a restore silently reverts them)
   disk       the root filesystem is under 80% (the 72 GB database has to fit)
   env        deploy/env-check.sh passes (every declared name present, no undeclared name)
-  backup     site-deploy's backup-last-success stamp is younger than 2 days
+  backup     the backup job's backup-last-success stamp is younger than 2 days
              (the backup is daily), once /etc/webbsite/backup-env exists
   routes     tests/check_all_routes.py against the origin renders data on every page
   checks     every check in deploy/checks.txt marked `live` exists on the operator's
@@ -60,8 +60,8 @@ BACKUP_PRODUCER = ROOT / "deploy" / "backup-producer.sh"
 ENV_CHECK = ROOT / "deploy" / "env-check.sh"
 ROUTE_CHECK = ROOT / "tests" / "check_all_routes.py"
 BACKUP_ENV = Path("/etc/webbsite/backup-env")
-# Written by site-deploy bin/backup.sh (root) after a round-trip-verified upload,
-# in root's own store, not the app's /var/lib/webbsite (gfrmin/site-deploy#31).
+# Written by the backup job (root) after it has read the upload back and compared
+# it. The path is in root's own store, not the app's; its name is historical.
 BACKUP_MARKER = Path("/var/lib/site-deploy-root/backup/webbsite/backup-last-success")
 DISK_LIMIT_PCT = 80
 BACKUP_MAX_AGE_S = 2 * 86400   # daily timer + one missed run

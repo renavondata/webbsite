@@ -9,7 +9,9 @@
 
 <p>This page provides an overview of the coverage and current state of the {{ site_name }}, which preserves 35 years of Hong Kong financial market data originally compiled by <a href="https://webb-site.com" target="_blank">Webb-site.com</a>.</p>
 
-<p><strong>Data as of:</strong> {{ today.strftime('%Y-%m-%d') }}</p>
+<h3>What Is Updated</h3>
+
+{% include 'includes/what_is_updated.html' %}
 
 <h3>Core Data Coverage</h3>
 
@@ -32,22 +34,22 @@
 <tr>
 <td class="left">HK-listed Companies</td>
 <td class="right">{{ '{:,}'.format(stats.listed) if stats.listed != '?' else '?' }}</td>
-<td class="left">Currently listed on Main Board or GEM (excludes warrants, structured products)</td>
+<td class="left">Listed on Main Board or GEM in October 2025 (excludes warrants, structured products)</td>
 </tr>
 <tr>
 <td class="left">SFC Licensees</td>
 <td class="right">{{ '{:,}'.format(stats.sfc_licensees) if stats.sfc_licensees != '?' else '?' }}</td>
-<td class="left">Current SFC Responsible Officers and Representatives</td>
+<td class="left">Responsible Officers and Representatives in October 2025</td>
 </tr>
 <tr>
 <td class="left">HK Solicitors</td>
 <td class="right">{{ '{:,}'.format(stats.solicitors) if stats.solicitors != '?' else '?' }}</td>
-<td class="left">Solicitors in private practice in Hong Kong</td>
+<td class="left">Solicitors in private practice in Hong Kong in October 2025</td>
 </tr>
 <tr>
 <td class="left">Financial Reports</td>
 <td class="right">{{ '{:,}'.format(stats.reports) if stats.reports != '?' else '?' }}</td>
-<td class="left">Company announcements and financial reports</td>
+<td class="left">Company announcements and financial reports up to October 2025</td>
 </tr>
 </table>
 
@@ -73,7 +75,7 @@
 
 <h3>Data Sources</h3>
 
-<p>Data is collected from multiple Hong Kong and international sources:</p>
+<p>The data was collected from these sources. Only the quotes, CCASS holdings and issued shares from HKEX are still collected.</p>
 
 <ul>
 <li><strong>HKEX</strong> - Hong Kong Stock Exchange (stock quotes, corporate actions, CCASS beneficial ownership)</li>
@@ -91,24 +93,10 @@
 <ul>
 <li><strong>Stock Quotes</strong>: Daily since 1994-01-03</li>
 <li><strong>CCASS Holdings</strong>: Daily since 2007-06-26 (vs. HKEX public data: only 1 year)</li>
-<li><strong>Corporate Actions</strong>: Since 1990</li>
-<li><strong>Directors & Officers</strong>: Since 1990</li>
-<li><strong>SFC Licensees</strong>: Since 2003-04-01</li>
-<li><strong>HK Solicitors</strong>: Current data with historical moves</li>
-</ul>
-
-<h3>Update Frequency</h3>
-
-<p>The database is updated through automated scrapers that run on various schedules:</p>
-
-<ul>
-<li><strong>Stock Quotes</strong>: Daily (evenings, after market close)</li>
-<li><strong>CCASS Data</strong>: Daily (early mornings, T+2 settlement)</li>
-<li><strong>Financial Reports</strong>: Continuous monitoring of HKEX announcements</li>
-<li><strong>SFC Licensees</strong>: Daily</li>
-<li><strong>HK Solicitors</strong>: Daily</li>
-<li><strong>Companies Registry</strong>: Weekly (when new data published)</li>
-<li><strong>UK Companies House</strong>: Continuous (via API)</li>
+<li><strong>Corporate Actions</strong>: 1990 to October 2025</li>
+<li><strong>Directors & Officers</strong>: 1990 to 2025-03-31</li>
+<li><strong>SFC Licensees</strong>: 2003-04-01 to October 2025</li>
+<li><strong>HK Solicitors</strong>: October 2025, with earlier moves</li>
 </ul>
 
 <h3>Attribution & License</h3>

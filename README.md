@@ -28,8 +28,11 @@ The site provides access to:
 - **Company officers and advisors** - Directors, auditors, legal advisors across 35 years
 - **SFC licensees** - Securities and Futures Commission registered professionals
 - **Cross-border structures** - Hong Kong and UK company relationships
-- **Financial reports** - Automated collection from HKEX announcements
+- **Financial reports** - Company announcements and reports from HKEX
 - **Law Society records** - Hong Kong solicitor admissions and firm positions
+
+A daily job still adds quotes, CCASS holdings and issued shares. The rest stops in October 2025 or
+earlier.
 
 ### What is NOT Included
 
@@ -151,7 +154,6 @@ Please ensure contributions respect the CC-BY 4.0 license and maintain attributi
 
 For questions or issues:
 - Open a GitHub issue
-- Contact via website form (link TBD)
 
 ## Acknowledgments
 

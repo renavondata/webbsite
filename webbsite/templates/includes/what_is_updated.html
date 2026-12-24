@@ -1,0 +1,4 @@
+{#- What the daily refresh writes, and what it does not. One text for the status page and
+    both FAQs. tests/test_freshness.py holds it to the loader's list of tables. -#}
+<p>Every trading day we add new stock quotes, CCASS holdings and numbers of issued shares, and extend the trading and settlement calendar.{% if data_asof and ccass_asof %} Quotes now go up to {{ data_asof }} and CCASS holdings up to {{ ccass_asof }}.{% endif %}</p>
+<p>Nothing else has been updated since October 2025. That includes companies, people, corporate actions, financial reports, disclosures of interests, SFC licensees, solicitors, Companies Registry and UK Companies House records, and the other statistics. Directors, officers and advisers of HK-listed companies stop earlier, at 2025-03-31. So a company listed since October 2025 is not here, and total returns leave out later dividends and share splits.</p>

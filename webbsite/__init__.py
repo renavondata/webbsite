@@ -653,8 +653,9 @@ def create_app(config_class=Config):
             response.headers["CDN-Cache-Control"] = "max-age=31536000"
             return response
 
-        # Static info pages (FAQ, status, etc.): 1 day browser, 7 days edge
-        if path.startswith("/pages/"):
+        # Static info pages: 1 day browser, 7 days edge. The status page and the FAQ show
+        # how far the data goes (includes/what_is_updated.html): they are data pages, below.
+        if path.startswith("/pages/") and request.endpoint not in ("pages.status", "pages.faq"):
             response.headers.setdefault("Cache-Control", "public, max-age=86400")
             response.headers["CDN-Cache-Control"] = "max-age=604800"
             return response

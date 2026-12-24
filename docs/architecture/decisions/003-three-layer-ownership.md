@@ -2,6 +2,9 @@
 
 Date: 2026-09-16 · Status: accepted · Extends ADR 002
 
+> **History.** Since 2026-10-12 the operator's own files do what site-deploy and `deploy/converge.sh`
+> did for the live site; `deploy/README.md` says what holds now.
+
 ## Context
 
 After the 2026-09-11 outage (ADR 002) the question "where does the machinery

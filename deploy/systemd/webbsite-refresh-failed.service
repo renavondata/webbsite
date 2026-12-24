@@ -14,5 +14,5 @@ Description=Report a failed Webb-site refresh to its healthchecks dead-man
 Type=oneshot
 EnvironmentFile=/etc/webbsite/refresh-env
 # HC_URL unset (a mirror without monitoring) is a no-op, not an error. The
-# journal tail is the /fail body: it is what the alert mail shows.
+# journal tail is the /fail body: it is what the failed check shows.
 ExecStart=/bin/sh -c 'test -n "$HC_URL" || exit 0; journalctl -u webbsite-refresh.service -n 60 --no-pager -o cat | curl -fsS --max-time 10 --retry 2 --data-binary @- -o /dev/null "$HC_URL/fail"'
