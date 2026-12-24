@@ -29,6 +29,14 @@ every merge to the bar below.
      `start`/`end` (UTC) or `statsPeriod`.
    - resolve an issue: `PUT .../organizations/$SENTRY_ORG/issues/<numeric id>/` with
      body `{"status":"resolved"}`.
+
+   An event from a form post (`request.method` is `POST`: the search pages) has no
+   request body, no frame variables, no query parameters and, unless its kind quotes
+   nothing (a timeout, a lost connection, a full disk), no database message. They hold
+   what a visitor typed and are left out on purpose (`_leave_out_form_values` in
+   `webbsite/db.py`). The error class, the SQLSTATE, the line and the statement are
+   there. For the rest, ask for the same page by its URL with a made-up name: that keeps
+   the whole error.
 4. Production plans: `uv run python scripts/pgq.py --explain "<SELECT ...>"` is
    read-only by construction (see its docstring). Use it if it connects. If it does not,
    reason from the spans and say so. Never reach production any other way.

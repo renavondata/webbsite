@@ -5,7 +5,8 @@ Using SQLAlchemy for robust connection pooling and management
 """
 
 from sqlalchemy import create_engine, text
-from flask import current_app, g
+from sqlalchemy.exc import StatementError
+from flask import current_app, g, has_request_context, request
 import logging
 import re
 import threading
@@ -76,11 +77,54 @@ def _mark_outage(e):
     g.db_connect_failed = [*g.get("db_connect_failed", []), e]
 
 
+# SQLSTATE classes (or whole codes) whose messages name files, relations, locks and
+# settings, but no value from the statement: out of resources, object not ready, operator
+# intervention (a timeout is one), system error, damaged data and index. Checked against
+# the messages in the PostgreSQL 17 source. Not XX000, the catch-all for "cannot happen":
+# some of its messages quote the query or the value.
+_QUOTES_NOTHING = ("53", "55", "57", "58", "XX001", "XX002")
+
+
+def _leave_out_form_values(e):
+    """On a form post, take the visitor's words out of a failed query's error.
+
+    A page asked for by its URL keeps the whole error: its values are in the
+    URL, which the access log holds anyway. A search box posts its words in the
+    request body, which no access log holds, and the error has them in two places:
+    SQLAlchemy's [parameters: ...], and the driver's message, which quotes the
+    statement with the values filled in (LINE 3: ... token = 'chan' ...) or the
+    value itself (syntax error in tsquery: "chan"). So on a post the message
+    goes too, except the first line of a lost connection or of a _QUOTES_NOTHING
+    code. What stays finds the fault: the error class, the SQLSTATE, the line
+    of the statement, and the statement with its placeholders.
+
+    The error is changed in place, not replaced: the same object is logged again
+    on its way out (the route, Flask, Sentry), and callers go by its class.
+    """
+    if not (isinstance(e, StatementError) and has_request_context()
+            and request.method == "POST"):
+        return
+    e.hide_parameters = True
+    orig = e.orig
+    if not isinstance(orig, psycopg2.Error):
+        return
+    message = str(orig)
+    if _connection_lost(e) or (orig.pgcode or "").startswith(_QUOTES_NOTHING):
+        kept = message.partition("\n")[0]
+    else:
+        line = re.search(r"^LINE \d+", message, re.M)
+        where = [f"SQLSTATE {orig.pgcode}", *([line[0]] if line else [])]
+        kept = f"{', '.join(where)} (message left out: it can quote what the visitor typed)"
+    orig.args = (kept,)
+    e.args = (f"({type(orig).__module__}.{type(orig).__name__}) {kept}",)
+
+
 def _log_failure(e, label, sql):
     """Mark a failed query and log it once: as the outage when the connection
     was lost (extra db_outage, one Sentry issue for all routes), else as a SQL
     error (grouped per route)."""
     _mark_failed(e)
+    _leave_out_form_values(e)
     if _connection_lost(e):
         _mark_outage(e)
         logger.error("Lost the database connection%s: %s\nSQL Query: %s", label, e, sql,
@@ -267,8 +311,9 @@ def execute_query(sql, params=None, timeout_s=None):
                 logger.debug("Query executed successfully (no results)")
             return []
     except Exception as e:
-        # str(e) from SQLAlchemy carries the bound parameters ([parameters: ...]);
-        # acceptable here: every value comes from a public URL of a login-free archive.
+        # str(e) from SQLAlchemy carries the bound parameters ([parameters: ...]).
+        # They come from the page's public URL, or from a form (the search boxes),
+        # and _log_failure takes a form's values out of e before anything logs it.
         # One record per failure: the logging integration turns each ERROR line
         # into its own Sentry issue, so three lines made three issues.
         _log_failure(e, "", sql)
@@ -338,7 +383,7 @@ def execute_scalar(sql, params=None):
         row = result.fetchone()
         return row[0] if row else None
     except Exception as e:
-        # str(e) includes the bound parameters; see execute_query.
+        # str(e) includes the bound parameters, but not a form's; see execute_query.
         _log_failure(e, " (scalar)", sql)
 
         # Rollback on error

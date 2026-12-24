@@ -10,6 +10,9 @@ production:
   2. self-proof: the token path is really taken (the page reads people_search)
      and a planted wrong driver would be caught (a deliberately broken
      pick_drivers changes some result);
+  2c. a failed search posted from the search box leaves the typed name out of the
+     log; the same one by URL keeps the whole error (tests/test_form_values.py has
+     the cases, this has the real driver's messages);
   3. for ~25 searches -- combined and separate (d=1) modes, one/two/three given
      names, words beyond the 500 cap, misses, sanitised-away input -- the person
      ids the page lists, in order, are identical with the token table and
@@ -18,6 +21,8 @@ production:
     uv run python tests/test_people_search_pg.py
 """
 
+import io
+import logging
 import os
 import re
 import subprocess
@@ -92,6 +97,19 @@ def listed(client, n1, n2, d):
     return [int(m) for m in re.findall(r'natperson\.asp\?p=(\d+)', html)]
 
 
+def logged(do):
+    """What the app's log gets, tracebacks included, while do() runs."""
+    out = io.StringIO()
+    handler = logging.StreamHandler(out)
+    logger = logging.getLogger("webbsite")
+    logger.addHandler(handler)
+    try:
+        do()
+    finally:
+        logger.removeHandler(handler)
+    return out.getvalue().lower()
+
+
 def run():
     subprocess.run(["dropdb", "--if-exists", DB], check=True, capture_output=True)
     subprocess.run(["createdb", DB], check=True)
@@ -111,6 +129,7 @@ def run():
                        env=env, check=True)
 
         from webbsite import create_app
+        from webbsite import db as db_module
         from webbsite.routes import search
 
         client = create_app().test_client()
@@ -135,6 +154,35 @@ def run():
         check("a failing token table falls back to the same rows",
               listed(client, "Chan", "Tai Man", 0), want)
         psql("ALTER TABLE enigma.people_search RENAME COLUMN tok TO token;")
+
+        # 2c. what a visitor types into the search box stays out of the log
+        typed = {"n1": "Zyxwvander", "e": "1"}
+        psql("ALTER TABLE enigma.people RENAME COLUMN dn1 TO dn_1;")
+        by_url = logged(lambda: client.get("/dbpub/searchpeople.asp", query_string=typed))
+        by_form = logged(lambda: client.post("/dbpub/searchpeople.asp", data=typed))
+        psql("ALTER TABLE enigma.people RENAME COLUMN dn_1 TO dn1;")
+        check("self-proof: the driver quotes the statement with the values filled in",
+              ("and dn1 = 'zyxwvander'" in by_url, "[parameters: {'param1': 'zyxwvander'}]" in by_url),
+              (True, True))
+        check("a failed search from the form: the typed name is not in the log", "zyxwvander" in by_form, False)
+        check("a failed search from the form: the error class, line and statement are",
+              [w in by_form for w in ("(psycopg2.errors.undefinedcolumn) sqlstate 42703, line 5 ",
+                                      "and dn1 = :param1")], [True, True])
+
+        caught = []
+
+        def times_out():
+            with client.application.test_request_context("/dbpub/searchpeople.asp", method="POST", data=typed):
+                try:
+                    db_module.execute_query("SELECT pg_sleep(5), CAST(%s AS text)", ("Zyxwvander",), timeout_s=1)
+                except db_module.QueryTimeoutError:
+                    caught.append(True)
+
+        by_form = logged(times_out)
+        check("a timed-out search from the form is still a timeout", caught, [True])
+        check("a timed-out search from the form: the message stays, the typed name does not",
+              ("canceling statement due to statement timeout" in by_form, "zyxwvander" in by_form),
+              (True, False))
 
         # 3. identical with and without the token table
         with_tokens = {s: listed(client, *s) for s in SEARCHES}
