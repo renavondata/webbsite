@@ -100,6 +100,11 @@ def run():
         check(f"{url} gives the data's own dates",
               "Quotes now go up to 2026-03-06 and CCASS holdings up to 2026-03-04" in page, True)
         check(f"{url} says the rest is not updated", "Nothing else has been updated since October 2025" in page, True)
+        # HKEX keeps its quotation sheets for about two months, and nothing collected them then.
+        check(f"{url} never claims unbroken quotes", "Daily since 1994-01-03</li>" in page, False)
+    for url in ("/pages/status.asp", "/pages/faq.asp"):
+        page = client.get(url).get_data(as_text=True)
+        check(f"{url} gives the quote gap", "except 2025-10-11 to 2026-05-19, which is missing" in page, True)
 
     if _failures:
         print("\nFAILED:")
