@@ -130,7 +130,8 @@ Tracks ownership through Hong Kong's Central Clearing and Settlement System, bac
 - **Change-only storage:** only *changes* are recorded, not unchanged daily holdings (queries read
   the latest `atDate ≤ d`). On delisting, final holdings are set to zero.
 - **dailylog** — daily summaries incl. concentration metrics (top 5 / top 10).
-- **quotes** — historic prices/volumes from the Daily Quotations Sheets since 1994-01-03;
+- **quotes** — historic prices/volumes from the Daily Quotations Sheets since 1994-01-03, with none for
+  2025-10-11 to 2026-05-19 (HKEX no longer serves those sheets);
   **pquotes** — parallel-trading quotes during splits/consolidations.
 - **calendar** — settlement calendar (`tradeDate` → `settleDate`, normally T+2); **specialdays** —
   holidays / bad-weather / early closes; **shortnames** — SEHK short-names.
