@@ -102,6 +102,11 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_dailylog_atdate
 -- atdate, so WHERE partid = %s walked all of it (9.7k buffers).
 CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_bigchanges_partid_atdate
   ON ccass.bigchanges (partid, atdate);
+-- The same table by stock (bigchangesissue.asp): WHERE issueid = %s ORDER BY
+-- atdate DESC also read the whole PK, 10.8k buffers for 394 rows: 1.5 s partly
+-- cached, past the 8 s limit cold (WEBBSITE-37).
+CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_bigchanges_issueid_atdate
+  ON ccass.bigchanges (issueid, atdate);
 -- enigma.flights by airline / flight number (HKflighthist.asp): a seq scan of
 -- 15.5k pages for an airline; a rare flight number scans the whole
 -- (sched, flightno, arrival) index.
