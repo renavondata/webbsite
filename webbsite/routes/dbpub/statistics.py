@@ -7269,7 +7269,8 @@ def ctr():
         issue_id = None
         stock_code = stock_code_param
 
-        # Try to resolve from stock code
+        # Try to resolve from stock code. stockcode is a zero-padded varchar
+        # ('0700'), so compare padded text, as _resolve_stock does.
         if stock_code and stock_code.isdigit():
             if d1:
                 # Look for listing existing on that date
@@ -7278,9 +7279,9 @@ def ctr():
                     WHERE stockExID IN (1,20,22,23,38)
                     AND (firstTradeDate IS NULL OR firstTradeDate <= %s)
                     AND (deListDate IS NULL OR deListDate > %s)
-                    AND stockCode = %s
+                    AND LPAD(stockCode, 8, '0') = LPAD(%s, 8, '0')
                 """
-                result = execute_query(sql, (d1, d1, int(stock_code)))
+                result = execute_query(sql, (d1, d1, stock_code))
                 if result:
                     issue_id = result[0]["issueid"]
                 else:
@@ -7290,18 +7291,18 @@ def ctr():
                         FROM enigma.stocklistings
                         WHERE stockExID IN (1,20,22,23,38)
                         AND firstTradeDate >= %s
-                        AND stockCode = %s
+                        AND LPAD(stockCode, 8, '0') = LPAD(%s, 8, '0')
                     """
-                    result = execute_query(sql, (d1, int(stock_code)))
+                    result = execute_query(sql, (d1, stock_code))
                     if result and result[0]["mindate"]:
                         sql = """
                             SELECT issueid FROM enigma.stocklistings
                             WHERE stockExID IN (1,20,22,23,38)
                             AND firstTradeDate = %s
-                            AND stockCode = %s
+                            AND LPAD(stockCode, 8, '0') = LPAD(%s, 8, '0')
                         """
                         result = execute_query(
-                            sql, (result[0]["mindate"], int(stock_code))
+                            sql, (result[0]["mindate"], stock_code)
                         )
                         if result:
                             issue_id = result[0]["issueid"]
@@ -7311,9 +7312,9 @@ def ctr():
                     SELECT issueid FROM enigma.stocklistings
                     WHERE stockExID IN (1,20,22,23,38)
                     AND deListDate IS NULL
-                    AND stockCode = %s
+                    AND LPAD(stockCode, 8, '0') = LPAD(%s, 8, '0')
                 """
-                result = execute_query(sql, (int(stock_code),))
+                result = execute_query(sql, (stock_code,))
                 if result:
                     issue_id = result[0]["issueid"]
                 else:
@@ -7322,18 +7323,18 @@ def ctr():
                         SELECT MAX(deListDate) AS maxDate
                         FROM enigma.stocklistings
                         WHERE stockExID IN (1,20,22,23,38)
-                        AND stockCode = %s
+                        AND LPAD(stockCode, 8, '0') = LPAD(%s, 8, '0')
                     """
-                    result = execute_query(sql, (int(stock_code),))
+                    result = execute_query(sql, (stock_code,))
                     if result and result[0]["maxdate"]:
                         sql = """
                             SELECT issueid FROM enigma.stocklistings
                             WHERE stockExID IN (1,20,22,23,38)
                             AND deListDate = %s
-                            AND stockCode = %s
+                            AND LPAD(stockCode, 8, '0') = LPAD(%s, 8, '0')
                         """
                         result = execute_query(
-                            sql, (result[0]["maxdate"], int(stock_code))
+                            sql, (result[0]["maxdate"], stock_code)
                         )
                         if result:
                             issue_id = result[0]["issueid"]

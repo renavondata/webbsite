@@ -74,6 +74,8 @@ Pins:
      apiece, not via firstquotedate()/lastquotedate() evaluated twice per issue
      plus a closing-price subquery each (WEBBSITE-3G: cold windows timed out),
      with d1 bound to the buy end and d2 to the sell end.
+ 24. ctr.asp?s1= compares the zero-padded varchar stockcode as text in all six
+     of its lookups, with and without d1 (WEBBSITE-48, 49).
 
 The DB engine points at a port nothing listens on; routes that need rows get
 a stubbed execute_query.
@@ -1617,6 +1619,31 @@ def _run():
     finally:
         market_data.execute_query = real_atr
         market_data.watermarks.quotes_end = real_qe
+
+    # 24. ctr.asp?s1=: every stock code lookup compares text, padded (WEBBSITE-48, 49).
+    # Each lookup by code finds nothing, so the route runs its fallbacks too: three
+    # queries without a date, three with one.
+    ctr_calls = []
+
+    def ctr_stub(sql, params=None, timeout_s=None):
+        if "stockcode" in sql.lower() and "stocklistings" in sql:
+            ctr_calls.append((sql, params))
+            if "AS maxDate" in sql or "AS minDate" in sql:
+                return [{"maxdate": date(2020, 1, 2), "mindate": date(2020, 1, 2)}]
+        return []
+
+    real_ctr = db_module.execute_query
+    db_module.execute_query = ctr_stub  # ctr() imports it per call
+    try:
+        for label, qs in (("no date", "s1=700"), ("with d1", "s1=700&d1=2019-01-02")):
+            ctr_calls.clear()
+            check(f"ctr {label}: 200", client.get(f"/dbpub/ctr.asp?{qs}").status_code, 200)
+            check(f"ctr {label}: stockcode compared LPAD-normalised",
+                  ["LPAD(stockCode, 8, '0') = LPAD(%s, 8, '0')" in s for s, _ in ctr_calls],
+                  [True] * 3)
+            check(f"ctr {label}: code bound as text", [p[-1] for _, p in ctr_calls], ["700"] * 3)
+    finally:
+        db_module.execute_query = real_ctr
 
     if _failures:
         print("\nFAILED:")
